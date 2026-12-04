@@ -10,6 +10,7 @@ import AddIcon from '@mui/icons-material/Add';
 import GridViewIcon from '@mui/icons-material/GridView';
 import FormatListBulletedIcon from '@mui/icons-material/FormatListBulleted';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
+import SearchOffIcon from '@mui/icons-material/SearchOff';
 
 import { getPatients, type Patient } from '../services/api';
 import AddPatientModal from '../components/AddPatientModal';
@@ -18,6 +19,8 @@ import AppShell from '../components/AppShell';
 import PatientCard from '../components/PatientCard';
 import PatientTable from '../components/PatientTable';
 import { useStoredState } from '../features/patients/useStoredState';
+import { matchesQuery } from '../features/patients/search';
+import SearchField from '../components/ui/SearchField';
 import IndicatorStrip from '../features/patients/IndicatorStrip';
 import { indicatorsOf } from '../features/patients/indicators';
 import { useAuth } from '../features/auth/authContext';
@@ -51,7 +54,10 @@ export default function Dashboard() {
     fetchPatients();
   }, []);
 
+  const [query, setQuery] = useState('');
   const indicators = useMemo(() => indicatorsOf(patients), [patients]);
+  // Les indicateurs comptent toute la file ; la recherche ne filtre que la liste.
+  const visible = useMemo(() => patients.filter((patient) => matchesQuery(patient, query)), [patients, query]);
 
   const handlePatientCreated = (patient: Patient) => {
     setPatients((current) => [...current, patient]);
@@ -89,15 +95,19 @@ export default function Dashboard() {
             </div>
             <p className="text-[15px] font-semibold text-hero-muted">{today}</p>
           </div>
+          <SearchField value={query} onChange={setQuery} className="mt-6 max-w-[560px]" />
         </div>
       </section>
       ) : (
         /* ---------- En-tête compact de la vue tableau (planche 03) ---------- */
-        <header className="mb-6 pt-2">
-          <h1 className="wg-h1">Ma file</h1>
-          <p className="mt-1 text-[14px] text-muted">
-            {patients.length} dossier{patients.length > 1 ? 's' : ''} · {subtitle}
-          </p>
+        <header className="mb-6 flex flex-wrap items-end justify-between gap-4 pt-2">
+          <div>
+            <h1 className="wg-h1">Ma file</h1>
+            <p className="mt-1 text-[14px] text-muted">
+              {patients.length} dossier{patients.length > 1 ? 's' : ''} · {subtitle}
+            </p>
+          </div>
+          <SearchField value={query} onChange={setQuery} className="w-full max-w-[440px]" />
         </header>
       )}
 
@@ -148,11 +158,22 @@ export default function Dashboard() {
                 <AddIcon fontSize="small" /> Nouveau patient
               </button>
             </div>
+          ) : visible.length === 0 ? (
+            <div className="wg-card p-12 text-center" role="status">
+              <SearchOffIcon sx={{ fontSize: 32 }} className="mb-2 text-faint" />
+              <p className="mb-1 text-[15px] font-semibold text-ink">Aucun dossier ne correspond à « {query.trim()} »</p>
+              <p className="mx-auto mb-5 text-[13px] text-muted">
+                Vérifiez l’orthographe, ou cherchez par numéro de dossier (P-0042).
+              </p>
+              <button onClick={() => setQuery('')} className="wg-btn wg-btn-secondary">
+                Effacer la recherche
+              </button>
+            </div>
           ) : view === 'tableau' ? (
-            <PatientTable patients={patients} {...actionOptions} />
+            <PatientTable patients={visible} {...actionOptions} />
           ) : (
             <div className="space-y-3">
-              {patients.map((patient) => (
+              {visible.map((patient) => (
                 <PatientCard key={patient.id} patient={patient} {...actionOptions} />
               ))}
             </div>
