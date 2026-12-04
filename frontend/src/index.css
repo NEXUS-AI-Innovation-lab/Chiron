@@ -572,6 +572,13 @@ ul::-webkit-scrollbar-track,
   background: var(--wg-accent);
   color: var(--wg-accent-ink);
 }
+/* Thème sombre (planche 12) : un aplat blanc éblouirait ; le filtre actif
+   devient une pastille ardoise plus claire que le fond, bordée. */
+[data-theme="dark"] .wg-filter[aria-pressed="true"] {
+  background: var(--wg-raised);
+  border-color: var(--wg-line-strong);
+  color: var(--wg-ink);
+}
 
 /* --- Sélecteur à segments (« Cartes | Tableau ») --- */
 .wg-segmented {
