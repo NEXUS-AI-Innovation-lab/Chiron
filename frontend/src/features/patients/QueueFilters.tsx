@@ -13,7 +13,8 @@ import { usePractitioners } from "./usePractitioners";
 interface QueueFiltersProps {
   status: StatusFilter;
   onStatus: (status: StatusFilter) => void;
-  counts: Record<StatusFilter, number>;
+  /** `null` pendant le chargement : un « 0 » serait faux (US-019). */
+  counts: Record<StatusFilter, number> | null;
   reviewer: ReviewerFilter;
   onReviewer: (reviewer: ReviewerFilter) => void;
   myId?: string;
@@ -61,7 +62,7 @@ export default function QueueFilters({
             aria-pressed={status === filter.id}
             onClick={() => onStatus(filter.id)}
           >
-            {filter.label} <span className="wg-filter-count">{counts[filter.id]}</span>
+            {filter.label} {counts && <span className="wg-filter-count">{counts[filter.id]}</span>}
           </button>
         ))}
       </div>
