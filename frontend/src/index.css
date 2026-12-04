@@ -3,10 +3,18 @@
 /* ==========================================================================
    Chiron - Système de design
    --------------------------------------------------------------------------
-   Palette de référence (fournie par le client) :
-     #1e2a3a  encre / barre de navigation   -> texte principal, chrome sombre
-     #46586f  gris-bleu                     -> texte secondaire, libellés
-     #10b981  vert                          -> action principale, validation
+   Charte : maquette Figma « Chiron. Refonte, directions de style »,
+   planche 00 Système (story US-126).
+     #1e2a3a  navy        -> texte, bandeau d'accueil
+     #46586f  ardoise     -> texte secondaire
+     #10b981  vert        -> action principale
+     #06251a  encre/vert  -> texte posé sur le vert (jamais de blanc : 2,5:1)
+     #f3f6f9  fond        -> fond des pages
+     #e7f8f1  vert doux   -> onglet actif, validé
+     #c94b4b  urgent      -> pastille texte #a33434
+     #d9a24f  attente     -> pastille texte #8a5a13
+   Formes : pilule pour tout ce qui se clique, cartes à 20 px, modales à
+   24 px, champs à 12 px. Police : Plus Jakarta Sans, embarquée.
 
    Principe : aucun composant n'écrit une couleur en dur. Tout passe par un
    jeton sémantique (« surface », « ligne », « encre »…) dont la VALEUR change
@@ -27,13 +35,13 @@
   color-scheme: light;
 
   /* Fonds */
-  --wg-canvas: #f4f6f8;        /* fond de page */
+  --wg-canvas: #f3f6f9;        /* fond de page */
   --wg-surface: #ffffff;       /* cartes, panneaux, modales */
   --wg-raised: #eef1f5;        /* survol, remplissage discret, champs inactifs */
 
   /* Traits */
-  --wg-line: #dfe4ea;          /* bordure standard */
-  --wg-line-strong: #c3ccd7;   /* bordure appuyée, séparateur de section */
+  --wg-line: #e3e8ee;          /* bordure standard */
+  --wg-line-strong: #c9d2dc;   /* bordure appuyée, séparateur de section */
 
   /* Texte */
   --wg-ink: #1e2a3a;           /* titres et texte courant */
@@ -51,8 +59,8 @@
   /* Action principale */
   --wg-accent: #10b981;
   --wg-accent-hover: #0d9b6c;
-  --wg-accent-ink: #ffffff;    /* texte posé SUR le vert plein */
-  --wg-accent-soft: #e6f7f0;   /* fond vert très pâle */
+  --wg-accent-ink: #06251a;    /* texte posé SUR le vert plein : jamais blanc */
+  --wg-accent-soft: #e7f8f1;   /* fond vert très pâle */
   --wg-accent-text: #0a7d58;   /* vert lisible sur fond clair */
   --wg-on-accent: #06251a;     /* texte foncé sur le vert des grands boutons (maquette de connexion) */
 
@@ -62,24 +70,39 @@
   --wg-danger-soft: #fdecec;
   --wg-danger-text: #a33434;
 
-  --wg-warn: #b8791f;
-  --wg-warn-soft: #fdf4e5;
+  --wg-warn: #d9a24f;
+  --wg-warn-soft: #fbf0dc;
   --wg-warn-text: #8a5a13;
+
+  /* Bandeau d'accueil de la file : navy dans les deux thèmes */
+  --wg-hero: #1e2a3a;
+  --wg-hero-ink: #ffffff;
+  --wg-hero-muted: #c4cfdc;
+
+  /* Teintes des avatars (initiales), choisies par patient */
+  --wg-tone-1-bg: #e7f8f1; --wg-tone-1-ink: #0a7d58;
+  --wg-tone-2-bg: #fdecec; --wg-tone-2-ink: #a33434;
+  --wg-tone-3-bg: #fbf0dc; --wg-tone-3-ink: #8a5a13;
+  --wg-tone-4-bg: #e6ebf2; --wg-tone-4-ink: #46586f;
+  --wg-tone-5-bg: #e5eefb; --wg-tone-5-ink: #2f5d9a;
+  --wg-tone-6-bg: #efe9fb; --wg-tone-6-ink: #5b3f9a;
 
   /* Ombres : discrètes. Une interface épurée se structure par les traits,
      pas par la profondeur. */
-  /* Rayons : une valeur par NIVEAU, pas une valeur pour tout.
-     La modale flotte (12), la carte est posee (8), le controle est dense (6),
-     l'etiquette est minuscule (4). */
-  --wg-radius-modal: 12px;
-  --wg-radius-card: 8px;
-  --wg-radius-control: 6px;
-  --wg-radius-chip: 4px;
+  /* Rayons (planche 00) : modale 24, carte 20, champ 12 ; tout ce qui se
+     clique (boutons, filtres, pastilles) est en pilule. */
+  --wg-radius-modal: 24px;
+  --wg-radius-card: 20px;
+  --wg-radius-control: 12px;
+  --wg-radius-chip: 999px;
+  --wg-radius-pill: 999px;
 
   /* L'ombre est reservee a ce qui flotte REELLEMENT au-dessus du contenu :
      modales et barres posees sur une image. Une carte ne flotte pas, elle est
      delimitee par son trait. */
   --wg-shadow-pop: 0 8px 24px rgba(30, 42, 58, 0.14);
+  /* Carte de la file : posée, à peine soulevée, sans trait (planche 02) */
+  --wg-shadow-card: 0 1px 2px rgba(30, 42, 58, 0.04), 0 2px 8px rgba(30, 42, 58, 0.04);
 
   /* Zone d'affichage des images médicales : sombre dans les DEUX thèmes.
      Convention radiologique — un fond clair fausse la perception des
@@ -135,6 +158,18 @@
   --wg-warn-text: #e8bb78;
 
   --wg-shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.5);
+  --wg-shadow-card: none;
+
+  --wg-hero: #16202c;
+  --wg-hero-ink: #ffffff;
+  --wg-hero-muted: #a9b7c9;
+
+  --wg-tone-1-bg: rgba(16, 185, 129, 0.16);  --wg-tone-1-ink: #45d8a4;
+  --wg-tone-2-bg: rgba(208, 90, 90, 0.16);   --wg-tone-2-ink: #ef9c9c;
+  --wg-tone-3-bg: rgba(217, 162, 79, 0.16);  --wg-tone-3-ink: #e8bb78;
+  --wg-tone-4-bg: rgba(169, 183, 201, 0.14); --wg-tone-4-ink: #c4cfdc;
+  --wg-tone-5-bg: rgba(96, 145, 214, 0.18);  --wg-tone-5-ink: #9dbdf0;
+  --wg-tone-6-bg: rgba(150, 120, 220, 0.18); --wg-tone-6-ink: #c3b0f0;
 }
 
 /* --------------------------------------------------------------------------
@@ -179,6 +214,12 @@
   --color-warn-soft: var(--wg-warn-soft);
   --color-warn-text: var(--wg-warn-text);
 
+  --color-hero: var(--wg-hero);
+  --color-hero-ink: var(--wg-hero-ink);
+  --color-hero-muted: var(--wg-hero-muted);
+
+  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+
   --color-imaging: var(--wg-imaging);
   --color-overlay: var(--wg-overlay);
   --color-overlay-line: var(--wg-overlay-line);
@@ -190,12 +231,11 @@
    4. Base
    -------------------------------------------------------------------------- */
 @layer base {
-/* Typographie.
-   Choix assume de ne PAS charger de fonte distante : le poste de travail
-   hospitalier est souvent sur un reseau ferme, et une fonte qui ne se charge
-   pas degrade davantage la lecture qu'une fonte systeme bien choisie. On
-   nomme donc explicitement des humanistes a chiffres lisibles, dans l'ordre
-   de preference, plutot que de s'en remettre a `sans-serif`.
+/* Typographie : Plus Jakarta Sans (charte Chiron).
+   La police est EMBARQUÉE avec l'application (@fontsource, importée dans
+   main.tsx) et non chargée depuis un serveur de polices : le poste
+   hospitalier est souvent sur un réseau fermé (critère de US-126). Les
+   polices système suivent en repli.
 
    `tabular-nums` est actif sur tout le document : dans un dossier medical, les
    dates, ages et identifiants sont lus en COLONNE. Des chiffres de largeur
@@ -205,8 +245,8 @@ body {
   margin: 0;
   background: var(--wg-canvas);
   color: var(--wg-ink);
-  font-family: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui,
-    -apple-system, "Helvetica Neue", Arial, sans-serif;
+  font-family: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", "Segoe UI",
+    system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   font-size: 14px;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
@@ -371,27 +411,33 @@ ul::-webkit-scrollbar-track,
   mask: var(--wg-icon-src) center / contain no-repeat;
 }
 
-/* --- Carte --- */
+/* --- Carte ---
+   Rayon 20 px. Posée sur le fond par une ombre très légère, sans trait
+   (planche 02) ; en thème sombre, la surface suffit à la détacher. */
 .wg-card {
   background: var(--wg-surface);
-  border: 1px solid var(--wg-line);
+  border: 1px solid transparent;
   border-radius: var(--wg-radius-card);
+  box-shadow: var(--wg-shadow-card);
+}
+[data-theme="dark"] .wg-card {
+  border-color: var(--wg-line);
 }
 
 /* --- Boutons ---
-   Base commune : hauteur, alignement, typographie. Les variantes ne changent
-   que les couleurs. */
+   Tous en pilule. Base commune : hauteur, alignement, typographie ; les
+   variantes ne changent que les couleurs. */
 .wg-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 38px;
-  padding: 0 14px;
-  border-radius: var(--wg-radius-control);
-  border: 1px solid transparent;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: var(--wg-radius-pill);
+  border: 1.5px solid transparent;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1;
   cursor: pointer;
   white-space: nowrap;
@@ -402,27 +448,37 @@ ul::-webkit-scrollbar-track,
   cursor: not-allowed;
 }
 
-/* Action principale : une seule par écran, en vert */
+/* Action principale : une seule par écran, en vert, texte encre (#06251a) */
 .wg-btn-primary {
   background: var(--wg-accent);
   color: var(--wg-accent-ink);
-  font-weight: 600;
+  font-weight: 700;
 }
 .wg-btn-primary:hover:not(:disabled) {
   background: var(--wg-accent-hover);
 }
 
-/* Action secondaire : contour, pas de remplissage */
+/* Action secondaire : contour (« Commencer » de la maquette) */
 .wg-btn-secondary {
   background: var(--wg-surface);
-  border-color: var(--wg-line-strong);
+  border-color: var(--wg-ink);
   color: var(--wg-ink);
 }
 .wg-btn-secondary:hover:not(:disabled) {
   background: var(--wg-raised);
 }
 
-/* Action tertiaire : sans contour, pour les barres d'icônes */
+/* Contour discret (« Ouvrir », « Filtrer ») */
+.wg-btn-outline {
+  background: var(--wg-surface);
+  border-color: var(--wg-line-strong);
+  color: var(--wg-ink);
+}
+.wg-btn-outline:hover:not(:disabled) {
+  border-color: var(--wg-ink);
+}
+
+/* Action tertiaire : sans contour (« Annuler », barres d'icônes) */
 .wg-btn-quiet {
   background: transparent;
   color: var(--wg-muted);
@@ -432,14 +488,21 @@ ul::-webkit-scrollbar-track,
   color: var(--wg-ink);
 }
 
-/* Destructif : jamais rouge plein tant que l'action n'est pas confirmée */
+/* Destructif confirmé : rouge plein, texte blanc (contraste 4,6:1) */
 .wg-btn-danger {
   background: var(--wg-danger);
   color: #ffffff;
-  font-weight: 600;
 }
 .wg-btn-danger:hover:not(:disabled) {
   background: var(--wg-danger-hover);
+}
+/* Destructif proposé : fond rouge pâle (« Supprimer » de la maquette) */
+.wg-btn-danger-soft {
+  background: var(--wg-danger-soft);
+  color: var(--wg-danger-text);
+}
+.wg-btn-danger-soft:hover:not(:disabled) {
+  border-color: var(--wg-danger);
 }
 .wg-btn-danger-quiet {
   background: transparent;
@@ -450,26 +513,110 @@ ul::-webkit-scrollbar-track,
   color: var(--wg-danger-text);
 }
 
+.wg-btn-lg {
+  height: 44px;
+  padding: 0 22px;
+  font-size: 15px;
+}
 .wg-btn-sm {
   height: 32px;
-  padding: 0 10px;
+  padding: 0 12px;
   font-size: 13px;
 }
 .wg-btn-icon {
-  width: 38px;
+  width: 40px;
   padding: 0;
 }
 .wg-btn-icon.wg-btn-sm {
   width: 32px;
 }
 
-/* --- Champs de saisie --- */
+/* --- Filtre en pilule avec compteur (« Tous 4 », « Urgents 2 ») --- */
+.wg-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 8px 0 16px;
+  border-radius: var(--wg-radius-pill);
+  border: 1px solid var(--wg-line);
+  background: var(--wg-surface);
+  color: var(--wg-ink);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wg-filter:hover {
+  border-color: var(--wg-line-strong);
+}
+.wg-filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--wg-radius-pill);
+  background: var(--wg-raised);
+  color: var(--wg-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.wg-filter[aria-pressed="true"] {
+  background: var(--wg-ink);
+  border-color: var(--wg-ink);
+  color: var(--wg-surface);
+}
+.wg-filter[aria-pressed="true"] .wg-filter-count {
+  background: var(--wg-accent);
+  color: var(--wg-accent-ink);
+}
+
+/* --- Sélecteur à segments (« Cartes | Tableau ») --- */
+.wg-segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--wg-radius-pill);
+  background: var(--wg-raised);
+}
+.wg-segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--wg-radius-pill);
+  color: var(--wg-muted);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.wg-segmented button[aria-pressed="true"] {
+  background: var(--wg-surface);
+  color: var(--wg-ink);
+  box-shadow: 0 1px 3px rgba(30, 42, 58, 0.12);
+}
+
+/* --- Avatar à initiales --- */
+.wg-avatar {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+/* --- Champs de saisie (rayon 12 px, anneau vert au focus) --- */
 .wg-input {
   width: 100%;
   background: var(--wg-surface);
   border: 1px solid var(--wg-line-strong);
   border-radius: var(--wg-radius-control);
-  padding: 9px 12px;
+  padding: 10px 14px;
   font-size: 14px;
   color: var(--wg-ink);
   font-family: inherit;
@@ -480,7 +627,10 @@ ul::-webkit-scrollbar-track,
 .wg-input:focus {
   outline: none;
   border-color: var(--wg-accent);
-  box-shadow: 0 0 0 3px var(--wg-accent-soft);
+  box-shadow: 0 0 0 4px var(--wg-accent-soft);
+}
+.wg-input[aria-invalid="true"] {
+  border-color: var(--wg-danger);
 }
 .wg-input:disabled {
   background: var(--wg-raised);
@@ -492,26 +642,28 @@ textarea.wg-input {
   line-height: 1.55;
 }
 
-/* Libellé de champ : gris-bleu, jamais en majuscules criardes */
+/* Libellé de champ : SemiBold 13, encre */
 .wg-label {
   display: block;
   font-size: 13px;
-  font-weight: 500;
-  color: var(--wg-muted);
+  font-weight: 600;
+  color: var(--wg-ink);
   margin-bottom: 6px;
 }
 
-/* --- Étiquette / puce d'information --- */
+/* --- Pastille de statut (« Urgent », « Validé ») : pilule pâle --- */
 .wg-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 8px;
+  height: 26px;
+  padding: 0 10px;
   border-radius: var(--wg-radius-chip);
   background: var(--wg-raised);
   color: var(--wg-muted);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .wg-chip-accent {
   background: var(--wg-accent-soft);
@@ -573,26 +725,25 @@ textarea.wg-input {
 }
 .wg-modal-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--wg-line);
+  padding: 28px 32px 8px;
 }
 .wg-modal-title {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
   color: var(--wg-ink);
 }
 .wg-modal-body {
-  padding: 20px;
+  padding: 20px 32px;
 }
 .wg-modal-foot {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  padding: 14px 20px;
-  border-top: 1px solid var(--wg-line);
+  padding: 16px 32px 28px;
 }
 
 /* --- Barres flottantes posées sur une image médicale ---
@@ -600,7 +751,7 @@ textarea.wg-input {
 .wg-overlay-bar {
   background: var(--wg-overlay);
   border: 1px solid var(--wg-overlay-line);
-  border-radius: var(--wg-radius-card);
+  border-radius: var(--wg-radius-pill);
   color: var(--wg-overlay-ink);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
 }
@@ -613,7 +764,7 @@ textarea.wg-input {
   min-width: 36px;
   padding: 0 10px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--wg-radius-pill);
   background: transparent;
   color: var(--wg-overlay-muted);
   font-size: 13px;
@@ -630,7 +781,7 @@ textarea.wg-input {
 }
 .wg-overlay-btn[data-active="true"] {
   background: var(--wg-accent);
-  color: #ffffff;
+  color: var(--wg-accent-ink);
 }
 .wg-overlay-sep {
   width: 1px;
@@ -649,7 +800,7 @@ textarea.wg-input {
   min-width: 40px;
   padding: 0 14px;
   border: 1px solid var(--wg-overlay-line);
-  border-radius: 10px;
+  border-radius: var(--wg-radius-pill);
   background: var(--wg-overlay);
   color: var(--wg-overlay-ink);
   font-size: 13px;
@@ -667,24 +818,31 @@ textarea.wg-input {
 .wg-overlay-action[data-active="true"] {
   background: var(--wg-accent);
   border-color: var(--wg-accent);
-  color: #ffffff;
+  color: var(--wg-accent-ink);
 }
 
-/* --- Titres de section --- */
-/* Echelle typographique : quatre tailles, pas une de plus.
-   22 / 15 / 14 / 13 - un rapport serre, qui hierarchise sans theatraliser.
-   Un dossier medical se lit, il ne se contemple pas. */
+/* --- Titres ---
+   Échelle de la planche 00 : titre de page ExtraBold 32, titre de section
+   ExtraBold 22, nom de patient Bold 17, libellé SemiBold 13, texte 14,
+   méta 12. */
 .wg-h1 {
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.25;
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1.15;
   color: var(--wg-ink);
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
 }
 .wg-h2 {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.35;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--wg-ink);
+  letter-spacing: -0.01em;
+}
+.wg-h3 {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
   color: var(--wg-ink);
 }
 .wg-sub {

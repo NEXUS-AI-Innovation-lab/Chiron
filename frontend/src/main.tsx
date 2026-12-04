@@ -1,5 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+// Police de la charte Chiron, embarquée dans le paquet (aucun appel réseau).
+import '@fontsource-variable/plus-jakarta-sans'
 import './index.css'
 // Installe l'intercepteur axios qui joint le jeton de session aux appels du
 // backend. Doit être importé avant tout appel à l'API.
