@@ -20,6 +20,10 @@ class Patient(Base):
     # Praticien chargé de relire le dossier (US-127). Vide : « Non assigné ».
     reviewer_id = Column(String, ForeignKey("practitioners.id", ondelete="SET NULL"), nullable=True)
     reviewer = relationship("Practitioner")
+    # Dates de suivi (US-028). Vides pour les dossiers créés avant leur ajout :
+    # mieux vaut « activité inconnue » qu'une date inventée.
+    created_at = Column(DateTime, nullable=True, default=datetime.utcnow)
+    updated_at = Column(DateTime, nullable=True, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     biopsies = relationship("Biopsy", back_populates="patient", cascade="all, delete")
     extractions = relationship("Extraction", back_populates="patient", cascade="all, delete")

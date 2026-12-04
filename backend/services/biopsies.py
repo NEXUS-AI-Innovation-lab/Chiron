@@ -1,5 +1,6 @@
 """Lames de biopsie : import (stockage S3 + tuilage DZI), récupération, suppression."""
 
+from datetime import datetime
 import tempfile
 import uuid
 from pathlib import Path
@@ -74,6 +75,8 @@ async def import_biopsy(db: Session, patient_id: int, file: UploadFile) -> model
             status="Non analysé",
         )
         db.add(biopsy)
+        # Un import est une activité du dossier (US-028).
+        patient.updated_at = datetime.utcnow()
         db.commit()
         db.refresh(biopsy)
         return biopsy

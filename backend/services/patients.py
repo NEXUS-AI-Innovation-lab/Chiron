@@ -2,7 +2,8 @@
 
 import uuid
 from pathlib import Path
-from typing import List, Tuple
+from datetime import datetime
+from typing import List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -51,13 +52,33 @@ def progress_of(patient: models.Patient) -> dict:
     return {**best, "analyses": len(patient.extractions)}
 
 
+def last_activity_of(patient: models.Patient) -> Optional[datetime]:
+    """Date de la dernière activité connue du dossier (US-028).
+
+    La plus récente entre sa création, sa dernière modification (urgence,
+    relecteur, import d'imagerie) et, pour chaque dossier d'analyse, sa
+    création et le dernier changement de son avancement. `None` si aucune
+    de ces dates n'est connue.
+    """
+    dates = [patient.created_at, patient.updated_at]
+    for extraction in patient.extractions:
+        dates.append(extraction.created_at)
+        if extraction.workflow is not None:
+            dates.append(extraction.workflow.updated_at)
+    known = [date for date in dates if date is not None]
+    return max(known) if known else None
+
+
+def _annotate(patient: models.Patient) -> models.Patient:
+    """Ajoute les attributs calculés lus par PatientSchema (from_attributes)."""
+    patient.progress = progress_of(patient)
+    patient.last_activity = last_activity_of(patient)
+    return patient
+
+
 def list_patients(db: Session) -> List[models.Patient]:
     """Tous les dossiers, chacun avec son avancement (`progress`)."""
-    patients = db.query(models.Patient).all()
-    for patient in patients:
-        # Attribut calculé, lu par PatientSchema (from_attributes).
-        patient.progress = progress_of(patient)
-    return patients
+    return [_annotate(patient) for patient in db.query(models.Patient).all()]
 
 
 def create_patient(db: Session, payload: PatientCreate) -> models.Patient:
@@ -94,8 +115,7 @@ def update_patient(db: Session, patient_id: int, payload: PatientUpdate) -> mode
         patient.reviewer_id = reviewer_id
     db.commit()
     db.refresh(patient)
-    patient.progress = progress_of(patient)
-    return patient
+    return _annotate(patient)
 
 
 def delete_patient(db: Session, patient_id: int) -> Tuple[dict, List[Path]]:

@@ -25,9 +25,19 @@ interface ChoiceMenuProps {
   onChange: (id: string) => void;
   /** Bouton en état actif (un filtre autre que « tous » est choisi). */
   active?: boolean;
+  /** Côté d'ouverture du menu. */
+  align?: "left" | "right";
 }
 
-export default function ChoiceMenu({ label, title, choices, value, onChange, active = false }: ChoiceMenuProps) {
+export default function ChoiceMenu({
+  label,
+  title,
+  choices,
+  value,
+  onChange,
+  active = false,
+  align = "left",
+}: ChoiceMenuProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -70,7 +80,7 @@ export default function ChoiceMenu({ label, title, choices, value, onChange, act
         <div
           role="menu"
           aria-label={title}
-          className="absolute left-0 top-[calc(100%+6px)] z-30 max-h-80 w-64 overflow-y-auto rounded-2xl border border-line bg-surface p-1.5 shadow-[var(--wg-shadow-pop)]"
+          className={`absolute ${align === "right" ? "right-0" : "left-0"} top-[calc(100%+6px)] z-30 max-h-80 w-64 overflow-y-auto rounded-2xl border border-line bg-surface p-1.5 shadow-[var(--wg-shadow-pop)]`}
         >
           {choices.map((choice) => (
             <button

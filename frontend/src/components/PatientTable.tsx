@@ -18,16 +18,20 @@ import StepTrack from './ui/StepTrack';
 import ActionMenu from './ui/ActionMenu';
 import UrgentPill from './ui/UrgentPill';
 import ReviewerLabel from './ui/ReviewerLabel';
+import ActivityNote from '../features/patients/ActivityNote';
+import { activityTime } from '../features/patients/activity';
 import { examCount, imagingSummary, progressRank, slideCount, statusOf, toneText } from '../features/patients/patientStatus';
 import { usePatientActions, type PatientActionsOptions } from '../features/patients/usePatientActions';
 
-export type TableSortKey = 'name' | 'progress' | 'imaging' | 'reviewer';
+export type TableSortKey = 'name' | 'progress' | 'imaging' | 'reviewer' | 'activity';
 type Direction = 'asc' | 'desc';
 
 const COMPARE: Record<TableSortKey, (a: Patient, b: Patient) => number> = {
   name: (a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }),
   progress: (a, b) => progressRank(a) - progressRank(b),
   imaging: (a, b) => slideCount(a) + examCount(a) - (slideCount(b) + examCount(b)),
+  // Activité inconnue : la plus ancienne.
+  activity: (a, b) => (activityTime(a) ?? 0) - (activityTime(b) ?? 0),
   // « Non assigné » en dernier dans l'ordre croissant.
   reviewer: (a, b) =>
     (a.reviewer?.display_name ?? '\uffff').localeCompare(b.reviewer?.display_name ?? '\uffff', 'fr', { sensitivity: 'base' }),
@@ -66,6 +70,9 @@ function PatientRow({ patient, ...options }: { patient: Patient } & PatientActio
         <td className="px-4 py-3.5">
           <ReviewerLabel reviewer={patient.reviewer} />
         </td>
+        <td className="px-4 py-3.5 text-[13px]">
+          <ActivityNote patient={patient} />
+        </td>
         <td className="py-3.5 pl-4 pr-4">
           <div className="flex items-center justify-end gap-1">
             <button type="button" onClick={primary.run} className="wg-btn wg-btn-outline wg-btn-sm">
@@ -78,7 +85,7 @@ function PatientRow({ patient, ...options }: { patient: Patient } & PatientActio
       </tr>
       {erreur && (
         <tr>
-          <td colSpan={5} className="px-6 pb-3">
+          <td colSpan={6} className="px-6 pb-3">
             <div className="wg-note wg-note-danger">
               <p className="flex-1">{erreur}</p>
               <button type="button" onClick={clearErreur} className="shrink-0 font-semibold" aria-label="Masquer le message">
@@ -144,13 +151,14 @@ export default function PatientTable({ patients, children, ...options }: Patient
   return (
     <div className="wg-card overflow-x-auto p-0">
       {children}
-      <table className="w-full min-w-[1000px] border-collapse text-left">
+      <table className="w-full min-w-[1140px] border-collapse text-left">
         <thead>
           <tr className="text-[13px] text-muted">
             <SortHeader label="Patient" column="name" sort={sort} onSort={onSort} className="pl-6" />
             <SortHeader label="Avancement" column="progress" sort={sort} onSort={onSort} />
             <SortHeader label="Imagerie" column="imaging" sort={sort} onSort={onSort} />
             <SortHeader label="Relecteur" column="reviewer" sort={sort} onSort={onSort} />
+            <SortHeader label="Dernière activité" column="activity" sort={sort} onSort={onSort} />
             <th scope="col" className="px-4 py-3">
               <span className="sr-only">Actions</span>
             </th>

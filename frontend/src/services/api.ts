@@ -49,6 +49,9 @@ export interface Patient {
   urgent?: boolean;
   /** Relecteur du dossier ; `null` : non assigné (US-127). */
   reviewer?: Practitioner | null;
+  created_at?: string | null;
+  /** Dernière activité connue (ISO, UTC) ; `null` si inconnue (US-028). */
+  last_activity?: string | null;
 }
 
 export interface PatientInput {

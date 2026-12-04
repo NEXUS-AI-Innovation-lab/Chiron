@@ -22,6 +22,9 @@ import { useStoredState } from '../features/patients/useStoredState';
 import { matchesQuery } from '../features/patients/search';
 import SearchField from '../components/ui/SearchField';
 import QueueFilters from '../features/patients/QueueFilters';
+import ChoiceMenu from '../components/ui/ChoiceMenu';
+import { QUEUE_SORT_IDS, QUEUE_SORTS, activityTime, type QueueSort } from '../features/patients/activity';
+import { progressRank } from '../features/patients/patientStatus';
 import {
   STATUS_FILTER_IDS,
   STATUS_FILTERS,
@@ -83,14 +86,23 @@ export default function Dashboard() {
       ) as Record<StatusFilter, number>,
     [narrowed],
   );
-  // Urgents en tête (US-024), puis l'ordre de la file. Le tri est stable.
-  const visible = useMemo(
-    () =>
-      narrowed
-        .filter((patient) => matchesStatus(patient, status))
-        .sort((a, b) => Number(Boolean(b.urgent)) - Number(Boolean(a.urgent))),
-    [narrowed, status],
-  );
+  // Tri de la file (US-028). Par défaut : urgents en tête (US-024), puis
+  // l'ordre de la file. Tous les tris sont stables.
+  const [sortBy, setSortBy] = useStoredState<QueueSort>('chiron_tri_file', 'defaut', QUEUE_SORT_IDS);
+  const visible = useMemo(() => {
+    const byName = (a: Patient, b: Patient) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' });
+    // Activité inconnue : traitée comme la plus ancienne.
+    const byActivity = (a: Patient, b: Patient) => (activityTime(a) ?? 0) - (activityTime(b) ?? 0);
+    const compare: Record<QueueSort, (a: Patient, b: Patient) => number> = {
+      defaut: (a, b) => Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)),
+      recente: (a, b) => byActivity(b, a),
+      ancienne: byActivity,
+      nom_az: byName,
+      nom_za: (a, b) => byName(b, a),
+      avancement: (a, b) => progressRank(a) - progressRank(b),
+    };
+    return narrowed.filter((patient) => matchesStatus(patient, status)).sort(compare[sortBy]);
+  }, [narrowed, status, sortBy]);
   const filtersActive = status !== 'tous' || reviewer !== 'tous';
   const clearAll = () => {
     setQuery('');
@@ -197,6 +209,18 @@ export default function Dashboard() {
           myId={myId}
           filtered={filtersActive || query.trim() !== ''}
           onClear={clearAll}
+        />
+        <ChoiceMenu
+          title="Trier la file"
+          label={
+            <>
+              Trier : <strong className="font-semibold">{QUEUE_SORTS.find((s) => s.id === sortBy)?.label}</strong>
+            </>
+          }
+          choices={QUEUE_SORTS}
+          value={sortBy}
+          onChange={(id) => setSortBy(id as QueueSort)}
+          align="right"
         />
         <div className="wg-segmented" role="group" aria-label="Affichage de la file">
           <button type="button" aria-pressed={view === 'cartes'} onClick={() => setView('cartes')}>
