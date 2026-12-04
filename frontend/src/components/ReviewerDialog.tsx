@@ -17,11 +17,21 @@ interface ReviewerDialogProps {
   onClose: () => void;
   /** Enregistre le choix ; `null` retire le relecteur. */
   onSave: (reviewerId: string | null) => Promise<void>;
+  /**
+   * « relecteur » : assigner ou retirer (US-127) ; « avis » : demander l'avis
+   * d'un confrère, qui ne peut être ni personne ni soi-même (US-100).
+   */
+  mode?: "relecteur" | "avis";
+  /** Praticien à exclure de la liste (l'utilisateur, pour une demande d'avis). */
+  excludeId?: string;
 }
 
-export default function ReviewerDialog({ patient, onClose, onSave }: ReviewerDialogProps) {
-  const { practitioners, failed } = usePractitioners();
-  const [choice, setChoice] = useState<string | null>(patient.reviewer?.id ?? null);
+export default function ReviewerDialog({ patient, onClose, onSave, mode = "relecteur", excludeId }: ReviewerDialogProps) {
+  const { practitioners: all, failed } = usePractitioners();
+  const practitioners = all?.filter((p) => p.id !== excludeId) ?? null;
+  const asking = mode === "avis";
+  const initial = patient.reviewer?.id && patient.reviewer.id !== excludeId ? patient.reviewer.id : null;
+  const [choice, setChoice] = useState<string | null>(asking ? initial : (patient.reviewer?.id ?? null));
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
@@ -64,8 +74,12 @@ export default function ReviewerDialog({ patient, onClose, onSave }: ReviewerDia
       <div className="wg-modal max-w-md">
         <div className="wg-modal-head">
           <div className="min-w-0">
-            <h2 id="titre-relecteur" className="wg-modal-title">Relecteur du dossier</h2>
-            <p className="truncate text-[13px] text-muted">{patient.name}</p>
+            <h2 id="titre-relecteur" className="wg-modal-title">
+              {asking ? "Demander un avis" : "Relecteur du dossier"}
+            </h2>
+            <p className="truncate text-[13px] text-muted">
+              {asking ? `${patient.name} · le confrère choisi devient relecteur du dossier` : patient.name}
+            </p>
           </div>
           <button
             type="button"
@@ -85,9 +99,9 @@ export default function ReviewerDialog({ patient, onClose, onSave }: ReviewerDia
             <p className="py-6 text-center text-[13px] text-muted">Chargement des praticiens…</p>
           ) : (
             <>
-              {option(null, "Non assigné", "Personne n’est chargé de relire ce dossier")}
+              {!asking && option(null, "Non assigné", "Personne n’est chargé de relire ce dossier")}
               {practitioners.map((p) => option(p.id, p.display_name, p.profession))}
-              {practitioners.length <= 1 && (
+              {practitioners.length <= (asking ? 0 : 1) && (
                 <p className="px-1 pt-2 text-[12px] text-muted">
                   Un praticien apparaît ici après sa première connexion à Chiron.
                 </p>
@@ -103,10 +117,15 @@ export default function ReviewerDialog({ patient, onClose, onSave }: ReviewerDia
           <button
             type="button"
             onClick={save}
-            disabled={saving || failed || practitioners === null || choice === (patient.reviewer?.id ?? null)}
+            disabled={
+              saving ||
+              failed ||
+              practitioners === null ||
+              (asking ? choice === null : choice === (patient.reviewer?.id ?? null))
+            }
             className="wg-btn wg-btn-primary"
           >
-            {saving ? "Enregistrement…" : "Enregistrer"}
+            {saving ? "Enregistrement…" : asking ? "Demander l’avis" : "Enregistrer"}
           </button>
         </div>
       </div>

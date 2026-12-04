@@ -41,11 +41,14 @@ class PatientSchema(BaseModel):
     urgent: bool = False
     reviewer: Optional[PractitionerSchema] = None
     progress: PatientProgress = PatientProgress()
+    # Demande d'avis (US-100) : None, "en_attente" ou "rendu".
+    review_status: Optional[str] = None
+    review_requested_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
     # Dernière activité connue du dossier (US-028), calculée par le service.
     last_activity: Optional[datetime] = None
 
-    @field_serializer("created_at", "last_activity")
+    @field_serializer("created_at", "last_activity", "review_requested_at")
     def _utc(self, value: Optional[datetime]) -> Optional[str]:
         """La base stocke de l'UTC sans fuseau : on le dit explicitement,
         sinon le navigateur lirait l'heure comme locale."""
@@ -73,3 +76,9 @@ class PatientUpdate(BaseModel):
     urgent: Optional[bool] = None
     # `null` explicite : retire le relecteur. Absent : ne change rien.
     reviewer_id: Optional[str] = None
+
+
+class ReviewRequest(BaseModel):
+    """Corps de `POST /patients/{id}/avis` : à qui demander l'avis."""
+
+    reviewer_id: str

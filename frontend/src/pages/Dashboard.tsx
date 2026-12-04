@@ -11,6 +11,7 @@ import GridViewIcon from '@mui/icons-material/GridView';
 import FormatListBulletedIcon from '@mui/icons-material/FormatListBulleted';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import SearchOffIcon from '@mui/icons-material/SearchOff';
+import SwapVertIcon from '@mui/icons-material/SwapVert';
 
 import { getPatients, type Patient } from '../services/api';
 import AddPatientModal from '../components/AddPatientModal';
@@ -199,7 +200,7 @@ export default function Dashboard() {
       )}
 
       {/* ---------- Barre d'actions ---------- */}
-      <div className="mb-5 flex flex-wrap items-center justify-end gap-3">
+      <div className="mb-5 flex flex-wrap items-center justify-end gap-2">
         <QueueFilters
           status={status}
           onStatus={setStatus}
@@ -210,25 +211,30 @@ export default function Dashboard() {
           filtered={filtersActive || query.trim() !== ''}
           onClear={clearAll}
         />
-        <ChoiceMenu
-          title="Trier la file"
-          label={
-            <>
-              Trier : <strong className="font-semibold">{QUEUE_SORTS.find((s) => s.id === sortBy)?.label}</strong>
-            </>
-          }
-          choices={QUEUE_SORTS}
-          value={sortBy}
-          onChange={(id) => setSortBy(id as QueueSort)}
-          align="right"
-        />
-        <div className="wg-segmented" role="group" aria-label="Affichage de la file">
-          <button type="button" aria-pressed={view === 'cartes'} onClick={() => setView('cartes')}>
-            <GridViewIcon sx={{ fontSize: 16 }} /> Cartes
-          </button>
-          <button type="button" aria-pressed={view === 'tableau'} onClick={() => setView('tableau')}>
-            <FormatListBulletedIcon sx={{ fontSize: 16 }} /> Tableau
-          </button>
+        {/* Tri et vue restent ensemble si la barre passe sur deux lignes. */}
+        <div className="ml-auto flex items-center gap-2">
+          <ChoiceMenu
+            title="Trier la file"
+            label={
+              <>
+                <SwapVertIcon sx={{ fontSize: 18 }} aria-hidden="true" />
+                <span className="sr-only">Trier : </span>
+                {QUEUE_SORTS.find((s) => s.id === sortBy)?.label}
+              </>
+            }
+            choices={QUEUE_SORTS}
+            value={sortBy}
+            onChange={(id) => setSortBy(id as QueueSort)}
+            align="right"
+          />
+          <div className="wg-segmented" role="group" aria-label="Affichage de la file">
+            <button type="button" aria-pressed={view === 'cartes'} onClick={() => setView('cartes')}>
+              <GridViewIcon sx={{ fontSize: 16 }} /> Cartes
+            </button>
+            <button type="button" aria-pressed={view === 'tableau'} onClick={() => setView('tableau')}>
+              <FormatListBulletedIcon sx={{ fontSize: 16 }} /> Tableau
+            </button>
+          </div>
         </div>
       </div>
 
