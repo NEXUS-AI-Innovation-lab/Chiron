@@ -16,6 +16,7 @@ import type { Patient } from '../services/api';
 import Avatar from './ui/Avatar';
 import StepTrack from './ui/StepTrack';
 import ActionMenu from './ui/ActionMenu';
+import UrgentPill from './ui/UrgentPill';
 import { examCount, imagingSummary, progressRank, slideCount, statusOf, toneText } from '../features/patients/patientStatus';
 import { usePatientActions, type PatientActionsOptions } from '../features/patients/usePatientActions';
 
@@ -39,7 +40,10 @@ function PatientRow({ patient, ...options }: { patient: Patient } & PatientActio
           <div className="flex min-w-0 items-center gap-3">
             <Avatar name={patient.name} size={34} />
             <div className="min-w-0">
-              <p className="truncate text-[14px] font-bold text-ink">{patient.name}</p>
+              <div className="flex min-w-0 items-center gap-2">
+                <p className="truncate text-[14px] font-bold text-ink">{patient.name}</p>
+                {patient.urgent && <UrgentPill />}
+              </div>
               <p className="truncate text-[12px] text-muted">
                 <span className="wg-id">{patient.folder_id}</span> · {patient.age} ans
               </p>

@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    Column, Integer, String, ForeignKey, DateTime, Text, Float, JSON, UniqueConstraint
+    Column, Integer, String, ForeignKey, DateTime, Text, Float, JSON, UniqueConstraint, Boolean, false
 )
 from sqlalchemy.orm import relationship
 from database import Base
@@ -15,6 +15,8 @@ class Patient(Base):
     birth_date = Column(String)
     family_history = Column(String)
     medical_history = Column(Text)
+    # Dossier signalé urgent par un praticien : passe en tête de la file (US-024).
+    urgent = Column(Boolean, nullable=False, default=False, server_default=false())
 
     biopsies = relationship("Biopsy", back_populates="patient", cascade="all, delete")
     extractions = relationship("Extraction", back_populates="patient", cascade="all, delete")

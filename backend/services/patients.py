@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 import config
 import models
 from clients.object_storage import object_storage
-from schemas.patients import PatientCreate
+from schemas.patients import PatientCreate, PatientUpdate
 from services import tile_cleanup
 from services.errors import NotFound
 from workflow.constants import FIRST_STEP, STEP_IDS, step_position
@@ -70,10 +70,23 @@ def create_patient(db: Session, payload: PatientCreate) -> models.Patient:
         birth_date=payload.birth_date,
         family_history=payload.family_history,
         medical_history=payload.medical_history,
+        urgent=payload.urgent,
     )
     db.add(patient)
     db.commit()
     db.refresh(patient)
+    return patient
+
+
+def update_patient(db: Session, patient_id: int, payload: PatientUpdate) -> models.Patient:
+    """Modifie les champs envoyés (aujourd'hui : le signalement urgent)."""
+    patient = get_patient(db, patient_id)
+    changes = payload.model_dump(exclude_unset=True, exclude_none=True)
+    for field, value in changes.items():
+        setattr(patient, field, value)
+    db.commit()
+    db.refresh(patient)
+    patient.progress = progress_of(patient)
     return patient
 
 

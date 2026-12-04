@@ -57,7 +57,16 @@ export default function Dashboard() {
   const [query, setQuery] = useState('');
   const indicators = useMemo(() => indicatorsOf(patients), [patients]);
   // Les indicateurs comptent toute la file ; la recherche ne filtre que la liste.
-  const visible = useMemo(() => patients.filter((patient) => matchesQuery(patient, query)), [patients, query]);
+  const [urgentOnly, setUrgentOnly] = useState(false);
+  const urgentCount = patients.filter((patient) => patient.urgent).length;
+  // Urgents en tête (US-024), puis l'ordre de la file. Le tri est stable.
+  const visible = useMemo(
+    () =>
+      patients
+        .filter((patient) => matchesQuery(patient, query) && (!urgentOnly || patient.urgent))
+        .sort((a, b) => Number(Boolean(b.urgent)) - Number(Boolean(a.urgent))),
+    [patients, query, urgentOnly],
+  );
 
   const handlePatientCreated = (patient: Patient) => {
     setPatients((current) => [...current, patient]);
@@ -77,7 +86,12 @@ export default function Dashboard() {
       ? 'Aucun dossier n’attend d’action de votre part.'
       : `${pending} dossier${pending > 1 ? 's attendent' : ' attend'} une action de votre part.`;
 
-  const actionOptions = { onDeleted: fetchPatients, onImport: (target: Patient) => setUploadFor(target.id) };
+  const actionOptions = {
+    onDeleted: fetchPatients,
+    onImport: (target: Patient) => setUploadFor(target.id),
+    onUpdated: (updated: Patient) =>
+      setPatients((current) => current.map((patient) => (patient.id === updated.id ? updated : patient))),
+  };
 
   return (
     <AppShell>
@@ -113,6 +127,16 @@ export default function Dashboard() {
 
       {/* ---------- Barre d'actions ---------- */}
       <div className="mb-5 flex flex-wrap items-center justify-end gap-3">
+        <div className="mr-auto flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="wg-filter"
+            aria-pressed={urgentOnly}
+            onClick={() => setUrgentOnly((value) => !value)}
+          >
+            Urgents <span className="wg-filter-count">{urgentCount}</span>
+          </button>
+        </div>
         <div className="wg-segmented" role="group" aria-label="Affichage de la file">
           <button type="button" aria-pressed={view === 'cartes'} onClick={() => setView('cartes')}>
             <GridViewIcon sx={{ fontSize: 16 }} /> Cartes
@@ -161,12 +185,23 @@ export default function Dashboard() {
           ) : visible.length === 0 ? (
             <div className="wg-card p-12 text-center" role="status">
               <SearchOffIcon sx={{ fontSize: 32 }} className="mb-2 text-faint" />
-              <p className="mb-1 text-[15px] font-semibold text-ink">Aucun dossier ne correspond à « {query.trim()} »</p>
-              <p className="mx-auto mb-5 text-[13px] text-muted">
-                Vérifiez l’orthographe, ou cherchez par numéro de dossier (P-0042).
+              <p className="mb-1 text-[15px] font-semibold text-ink">
+                {query.trim() ? `Aucun dossier ne correspond à « ${query.trim()} »` : 'Aucun dossier urgent'}
+                {query.trim() && urgentOnly ? ' parmi les urgents' : ''}
               </p>
-              <button onClick={() => setQuery('')} className="wg-btn wg-btn-secondary">
-                Effacer la recherche
+              <p className="mx-auto mb-5 text-[13px] text-muted">
+                {query.trim()
+                  ? 'Vérifiez l’orthographe, ou cherchez par numéro de dossier (P-0042).'
+                  : 'Aucun dossier de la file n’est signalé urgent.'}
+              </p>
+              <button
+                onClick={() => {
+                  setQuery('');
+                  setUrgentOnly(false);
+                }}
+                className="wg-btn wg-btn-secondary"
+              >
+                {urgentOnly && !query.trim() ? 'Afficher toute la file' : 'Effacer la recherche'}
               </button>
             </div>
           ) : view === 'tableau' ? (

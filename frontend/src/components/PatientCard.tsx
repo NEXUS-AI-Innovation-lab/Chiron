@@ -16,6 +16,7 @@ import type { Patient } from '../services/api';
 import Avatar from './ui/Avatar';
 import StepTrack from './ui/StepTrack';
 import ActionMenu from './ui/ActionMenu';
+import UrgentPill from './ui/UrgentPill';
 import { examCount, plural, slideCount, statusOf, toneText } from '../features/patients/patientStatus';
 import { usePatientActions, type PatientActionsOptions } from '../features/patients/usePatientActions';
 
@@ -36,7 +37,10 @@ const PatientCard = ({ patient, ...options }: PatientCardProps) => {
         <div className="flex min-w-0 items-center gap-4">
           <Avatar name={patient.name} size={48} />
           <div className="min-w-0">
-            <h3 className="wg-h3 truncate">{patient.name}</h3>
+            <div className="flex min-w-0 items-center gap-2">
+              <h3 className="wg-h3 truncate">{patient.name}</h3>
+              {patient.urgent && <UrgentPill />}
+            </div>
             <p className="truncate text-[13px] text-muted">
               <span className="wg-id">{patient.folder_id}</span> · {patient.age} ans
             </p>

@@ -6,7 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends
 from sqlalchemy.orm import Session
 
 import database
-from schemas.patients import PatientCreate, PatientSchema
+from schemas.patients import PatientCreate, PatientSchema, PatientUpdate
 from services import patients, tile_cleanup
 
 router = APIRouter(tags=["patients"])
@@ -20,6 +20,12 @@ def get_patients(db: Session = Depends(database.get_db)):
 @router.post("/patients", response_model=PatientSchema, status_code=201)
 def create_patient(payload: PatientCreate, db: Session = Depends(database.get_db)):
     return patients.create_patient(db, payload)
+
+
+@router.patch("/patients/{patient_id}", response_model=PatientSchema)
+def update_patient(patient_id: int, payload: PatientUpdate, db: Session = Depends(database.get_db)):
+    """Modifie un dossier : signaler ou retirer l'urgence (US-024)."""
+    return patients.update_patient(db, patient_id, payload)
 
 
 @router.delete("/patients/{patient_id}")

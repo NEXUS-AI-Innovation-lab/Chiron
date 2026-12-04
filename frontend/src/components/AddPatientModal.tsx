@@ -17,6 +17,7 @@ interface AddPatientModalProps {
  */
 export default function AddPatientModal({ onClose, onCreated }: AddPatientModalProps) {
   const [form, setForm] = useState({ name: '', age: '', birth_date: '', family_history: '', medical_history: '' });
+  const [urgent, setUrgent] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,6 +34,7 @@ export default function AddPatientModal({ onClose, onCreated }: AddPatientModalP
         birth_date: form.birth_date || undefined,
         family_history: form.family_history || undefined,
         medical_history: form.medical_history || undefined,
+        urgent,
       });
       onCreated(patient);
     } catch {
@@ -125,6 +127,20 @@ export default function AddPatientModal({ onClose, onCreated }: AddPatientModalP
               />
             </div>
           </div>
+
+          {/* Urgence (US-024) : le dossier passera en tête de la file. */}
+          <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-2xl border border-line p-4 hover:border-line-strong">
+            <input
+              type="checkbox"
+              checked={urgent}
+              onChange={(event) => setUrgent(event.target.checked)}
+              className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--wg-danger)]"
+            />
+            <span>
+              <span className="block text-[14px] font-semibold text-ink">Dossier urgent</span>
+              <span className="block text-[13px] text-muted">Il apparaîtra en tête de la file de chaque praticien.</span>
+            </span>
+          </label>
 
           {error && <div className="wg-note wg-note-danger mt-4">{error}</div>}
         </div>
