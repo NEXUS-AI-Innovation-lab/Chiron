@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 import config
 from clients.instanseg import instanseg_client
 from migrations import apply_migrations_safely
-from routers import account, analysis, biopsies, extractions, health, patients, radiology
+from routers import account, analysis, biopsies, extractions, health, patients, practitioners, radiology
 from routers.dependencies import require_user
 from services.errors import ServiceError
 from workflow.router import router as workflow_router
@@ -73,6 +73,7 @@ app.include_router(health.router)
 _connecte = [Depends(require_user)]
 app.include_router(account.router)  # protège elle-même sa route /me
 app.include_router(patients.router, dependencies=_connecte)
+app.include_router(practitioners.router, dependencies=_connecte)
 app.include_router(biopsies.router, dependencies=_connecte)
 app.include_router(radiology.router, dependencies=_connecte)
 app.include_router(analysis.router, dependencies=_connecte)

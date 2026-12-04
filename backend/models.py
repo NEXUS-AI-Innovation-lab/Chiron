@@ -17,10 +17,29 @@ class Patient(Base):
     medical_history = Column(Text)
     # Dossier signalé urgent par un praticien : passe en tête de la file (US-024).
     urgent = Column(Boolean, nullable=False, default=False, server_default=false())
+    # Praticien chargé de relire le dossier (US-127). Vide : « Non assigné ».
+    reviewer_id = Column(String, ForeignKey("practitioners.id", ondelete="SET NULL"), nullable=True)
+    reviewer = relationship("Practitioner")
 
     biopsies = relationship("Biopsy", back_populates="patient", cascade="all, delete")
     extractions = relationship("Extraction", back_populates="patient", cascade="all, delete")
     radiology_studies = relationship("RadiologyStudy", back_populates="patient", cascade="all, delete")
+
+class Practitioner(Base):
+    """Praticien connu de l'application (US-127).
+
+    L'identifiant est celui du compte Supabase (`sub` du jeton). La ligne est
+    créée ou mise à jour à chaque `GET /me` : un praticien apparaît dans la
+    liste des relecteurs dès sa première connexion.
+    """
+
+    __tablename__ = "practitioners"
+    id = Column(String, primary_key=True)
+    display_name = Column(String, nullable=False)
+    email = Column(String, nullable=True)
+    profession = Column(String, nullable=True)
+    last_seen_at = Column(DateTime, nullable=True)
+
 
 class RadiologyStudy(Base):
     __tablename__ = "radiology_studies"
