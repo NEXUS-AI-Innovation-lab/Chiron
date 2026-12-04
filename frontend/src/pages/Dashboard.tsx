@@ -12,8 +12,11 @@ import FormatListBulletedIcon from '@mui/icons-material/FormatListBulleted';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import SearchOffIcon from '@mui/icons-material/SearchOff';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
+import WifiOffIcon from '@mui/icons-material/WifiOff';
+import RefreshIcon from '@mui/icons-material/Refresh';
 import SwapVertIcon from '@mui/icons-material/SwapVert';
 
+import axios from 'axios';
 import { getPatients, type Patient } from '../services/api';
 import AddPatientModal from '../components/AddPatientModal';
 import UploadMedicalImage from '../components/UploadMedicalImage';
@@ -45,7 +48,8 @@ export default function Dashboard() {
   const { profile } = useAuth();
   const [patients, setPatients] = useState<Patient[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // Échec du chargement (US-021) : code HTTP (null sans réponse) et heure.
+  const [error, setError] = useState<{ status: number | null; at: Date } | null>(null);
   const [showAddPatient, setShowAddPatient] = useState(false);
   // `true` : import sans dossier choisi ; un nombre : import pour ce dossier.
   const [uploadFor, setUploadFor] = useState<number | true | null>(null);
@@ -60,7 +64,7 @@ export default function Dashboard() {
       setPatients(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Erreur chargement:', err);
-      setError('Impossible de charger les patients.');
+      setError({ status: axios.isAxiosError(err) ? (err.response?.status ?? null) : null, at: new Date() });
     } finally {
       setLoading(false);
     }
@@ -147,7 +151,9 @@ export default function Dashboard() {
 
   const subtitle = loading
     ? 'Chargement de votre file…'
-    : pending === 0
+    : error
+      ? 'Votre file n’a pas pu être chargée.'
+      : pending === 0
       ? 'Aucun dossier n’attend d’action de votre part.'
       : `${pending} dossier${pending > 1 ? 's attendent' : ' attend'} une action de votre part.`;
 
@@ -211,7 +217,7 @@ export default function Dashboard() {
           <div>
             <h1 className="wg-h1">Ma file</h1>
             <p className="mt-1 text-[14px] text-muted">
-              {loading ? subtitle : `${patients.length} dossier${patients.length > 1 ? 's' : ''} · ${subtitle}`}
+              {loading || error ? subtitle : `${patients.length} dossier${patients.length > 1 ? 's' : ''} · ${subtitle}`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -223,7 +229,7 @@ export default function Dashboard() {
 
       {/* ---------- Barre d'actions ----------
           Masquée quand la file est vide : des filtres à zéro n'aident pas. */}
-      {(loading || error || patients.length > 0) && (
+      {!error && (loading || patients.length > 0) && (
         <div className="mb-5 flex flex-wrap items-center justify-end gap-2">
           <QueueFilters
             status={status}
@@ -266,12 +272,26 @@ export default function Dashboard() {
       {loading ? (
         <QueueSkeleton view={view} />
       ) : error ? (
-        <div className="wg-card p-6 text-center">
-          <p className="mb-4 text-sm text-danger-text">{error}</p>
-          <button onClick={fetchPatients} className="wg-btn wg-btn-secondary">
-            Réessayer
-          </button>
-        </div>
+        /* ---------- Serveur injoignable (planche 13, US-021) ----------
+            Le message dit quoi faire, pas seulement ce qui a échoué. */
+        <StateCard
+          role="alert"
+          tone="danger"
+          icon={<WifiOffIcon sx={{ fontSize: 36 }} />}
+          title="Impossible de charger vos dossiers"
+          actions={
+            <button onClick={fetchPatients} className="wg-btn wg-btn-primary wg-btn-lg" autoFocus>
+              <RefreshIcon fontSize="small" /> Réessayer
+            </button>
+          }
+          footnote={`${error.status ? `Erreur ${error.status}` : 'Aucune réponse'} · ${error.at.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`}
+        >
+          {error.status === 401
+            ? 'Votre session a expiré. Reconnectez-vous pour retrouver votre file.'
+            : error.status && error.status < 500
+              ? 'La demande a été refusée par le serveur. Réessayez ; si le problème persiste, prévenez le support informatique.'
+              : 'Le serveur n’a pas répondu. Réessayez dans un instant ; si le problème persiste, prévenez le support informatique.'}
+        </StateCard>
       ) : (
         <>
           {patients.length === 0 ? (

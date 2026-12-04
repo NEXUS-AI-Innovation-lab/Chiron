@@ -119,14 +119,14 @@ export const getPractitioners = async (): Promise<Practitioner[]> => {
   return response.data;
 };
 
+/**
+ * Liste des dossiers. Une panne est REMONTÉE à l'appelant : renvoyer une
+ * liste vide faisait passer un serveur injoignable pour une file vide
+ * (US-021).
+ */
 export const getPatients = async (): Promise<Patient[]> => {
-  try {
-    const response = await axios.get(`${API_URL}/patients`);
-    return response.data;
-  } catch (error) {
-    console.error("Erreur lors de la récupération des patients", error);
-    return [];
-  }
+  const response = await axios.get<Patient[]>(`${API_URL}/patients`);
+  return response.data;
 };
 
 export interface DeletePatientReport {

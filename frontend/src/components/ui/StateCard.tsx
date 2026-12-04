@@ -32,7 +32,11 @@ export default function StateCard({ icon, tone = "accent", title, children, acti
       <h2 className="wg-h2 mb-2">{title}</h2>
       <p className="mx-auto mb-6 max-w-[380px] text-[14px] leading-relaxed text-muted">{children}</p>
       {actions && <div className="flex flex-wrap items-center justify-center gap-3">{actions}</div>}
-      {footnote && <p className="wg-id mt-4 text-[12px] text-faint">{footnote}</p>}
+      {footnote && (
+        <p className="mx-auto mt-4 text-[12px] text-faint">
+          <span className="wg-id">{footnote}</span>
+        </p>
+      )}
     </div>
   );
 }
