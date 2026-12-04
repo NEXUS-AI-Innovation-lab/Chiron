@@ -4,6 +4,7 @@ import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../features/auth/authContext";
 import { authErrorMessage } from "../features/auth/authErrors";
 import { getRememberMe } from "../features/auth/supabaseClient";
+import { emailProblem } from "../features/auth/fieldChecks";
 import { AuthIcon } from "../features/auth/components/AuthIcon";
 import { AuthCheckbox, AuthField } from "../features/auth/components/AuthField";
 import { AuthFootnote, AuthHeading, AuthLayout, AuthNotice } from "../features/auth/components/AuthLayout";
@@ -25,6 +26,8 @@ export default function Login() {
   const [remember, setRemember] = useState(getRememberMe);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Les erreurs de champ n'apparaissent qu'après une tentative d'envoi.
+  const [tried, setTried] = useState(false);
 
   // Page demandée avant la redirection vers /login (voir RequireAuth).
   const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? "/dashboard";
@@ -33,9 +36,20 @@ export default function Login() {
 
   if (session) return <Navigate to={from} replace />;
 
+  const emailError = tried ? emailProblem(email) : null;
+  const passwordError = tried && !password ? "Indiquez votre mot de passe." : null;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setTried(true);
+    if (emailProblem(email) || !password) {
+      // Le curseur va au premier champ à corriger.
+      const form = e.currentTarget as HTMLFormElement;
+      const target = emailProblem(email) ? 'input[type="email"]' : 'input[autocomplete="current-password"]';
+      form.querySelector<HTMLInputElement>(target)?.focus();
+      return;
+    }
     setSubmitting(true);
     try {
       await signIn(email.trim(), password, remember);
@@ -65,6 +79,8 @@ export default function Login() {
           autoComplete="username"
           required
           autoFocus
+          invalid={Boolean(emailError)}
+          hint={emailError ?? undefined}
         />
 
         <AuthField
@@ -76,6 +92,8 @@ export default function Login() {
           placeholder="••••••••••"
           autoComplete="current-password"
           required
+          invalid={Boolean(passwordError)}
+          hint={passwordError ?? undefined}
         />
 
         <div className="flex items-center gap-2.5">
@@ -91,7 +109,7 @@ export default function Login() {
         <button
           type="submit"
           className="wg-auth-btn wg-auth-btn-primary"
-          disabled={submitting || !email.trim() || !password}
+          disabled={submitting}
         >
           {submitting ? "Connexion…" : "Se connecter"}
           {!submitting && <AuthIcon name="arrow-right" size={16} />}
@@ -113,7 +131,7 @@ export default function Login() {
           title="Bientôt disponible"
         >
           <AuthIcon name="first-aid" size={18} className="text-accent-text" />
-          Se connecter avec Pro Santé Connect
+          <span className="whitespace-nowrap">Se connecter avec Pro Santé Connect</span>
           <span className="wg-chip">Bientôt</span>
         </button>
 

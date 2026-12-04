@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from "react-router-dom";
 
 import { PROFESSIONS, useAuth, type Profession } from "../features/auth/authContext";
 import { PASSWORD_RULE, authErrorMessage, passwordProblems } from "../features/auth/authErrors";
+import { emailProblem } from "../features/auth/fieldChecks";
 import { AuthIcon } from "../features/auth/components/AuthIcon";
 import { AuthField, AuthSelect } from "../features/auth/components/AuthField";
 import { AuthFootnote, AuthHeading, AuthLayout, AuthNotice } from "../features/auth/components/AuthLayout";
@@ -35,7 +36,7 @@ export default function Signup() {
 
   const problems = passwordProblems(password);
   const mismatch = confirmation.length > 0 && confirmation !== password;
-  const valid = fullName.trim().length >= 2 && email.includes("@") && problems.length === 0 && confirmation === password;
+  const valid = fullName.trim().length >= 2 && !emailProblem(email) && problems.length === 0 && confirmation === password;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,7 +114,8 @@ export default function Signup() {
           placeholder="prenom.nom@etablissement.fr"
           autoComplete="email"
           required
-          invalid={touched && !email.includes("@")}
+          invalid={touched && Boolean(emailProblem(email))}
+          hint={touched ? (emailProblem(email) ?? undefined) : undefined}
         />
 
         <AuthField
