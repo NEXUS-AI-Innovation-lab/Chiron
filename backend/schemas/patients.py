@@ -8,6 +8,20 @@ from schemas.biopsies import BiopsySchema
 from schemas.radiology import RadiologySchema
 
 
+class PatientProgress(BaseModel):
+    """Avancement du dossier, déduit de ses dossiers d'analyse.
+
+    * `step` : étape en cours du dossier d'analyse le plus avancé
+      (`None` si aucune analyse n'est ouverte) ;
+    * `completed` : le diagnostic de ce dossier d'analyse est validé ;
+    * `analyses` : nombre de dossiers d'analyse ouverts.
+    """
+
+    step: Optional[str] = None
+    completed: bool = False
+    analyses: int = 0
+
+
 class PatientSchema(BaseModel):
     """Dossier patient complet, avec ses lames et ses examens radiologiques."""
 
@@ -22,6 +36,7 @@ class PatientSchema(BaseModel):
     medical_history: Optional[str] = None
     biopsies: List[BiopsySchema] = []
     radiology_studies: List[RadiologySchema] = []
+    progress: PatientProgress = PatientProgress()
 
 
 class PatientCreate(BaseModel):

@@ -1,0 +1,62 @@
+/**
+ * Lecture de l'état d'un dossier patient, à partir des seules données
+ * renvoyées par le backend. Rien n'est inventé : sans analyse ouverte, le
+ * dossier est « à démarrer », quelle que soit son ancienneté.
+ */
+
+import { WORKFLOW_STEPS } from "../workflow/steps";
+import type { StepState } from "../../components/ui/StepTrack";
+import type { Patient } from "../../services/api";
+
+export type StatusTone = "accent" | "warn" | "danger" | "muted" | "ink";
+
+export interface PatientStatus {
+  /** États des 4 étapes, pour la frise. */
+  steps: StepState[];
+  /** Phrase courte sous le nom (« Préparation en cours »). */
+  label: string;
+  tone: StatusTone;
+  /** Libellé court pour la vue tableau (« Préparation », « Validé »). */
+  short: string;
+}
+
+export const slideCount = (patient: Patient) => patient.biopsies?.length ?? 0;
+export const examCount = (patient: Patient) => patient.radiology_studies?.length ?? 0;
+export const hasImaging = (patient: Patient) => slideCount(patient) + examCount(patient) > 0;
+
+export function statusOf(patient: Patient): PatientStatus {
+  const progress = patient.progress;
+  const position = progress?.step
+    ? WORKFLOW_STEPS.findIndex((step) => step.id === progress.step)
+    : -1;
+
+  if (progress?.completed) {
+    return { steps: ["done", "done", "done", "done"], label: "Diagnostic validé", tone: "accent", short: "Validé" };
+  }
+
+  if (position >= 0) {
+    const steps = WORKFLOW_STEPS.map((_, index): StepState =>
+      index < position ? "done" : index === position ? "current" : "upcoming",
+    );
+    const step = WORKFLOW_STEPS[position].label;
+    return { steps, label: `${step} en cours`, tone: "accent", short: step };
+  }
+
+  // Aucune analyse ouverte : la première étape reste à saisir.
+  const steps: StepState[] = ["current", "upcoming", "upcoming", "upcoming"];
+  return hasImaging(patient)
+    ? { steps, label: "Analyse à démarrer", tone: "ink", short: "À démarrer" }
+    : { steps, label: "Imagerie à importer", tone: "muted", short: "À démarrer" };
+}
+
+/** Classe de couleur du texte pour une tonalité. */
+export const toneText: Record<StatusTone, string> = {
+  accent: "text-accent-text",
+  warn: "text-warn-text",
+  danger: "text-danger-text",
+  muted: "text-muted",
+  ink: "text-ink",
+};
+
+/** « 2 lames », « 1 radio » : pluriels écrits en toutes lettres. */
+export const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? "s" : ""}`;

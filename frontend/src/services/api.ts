@@ -9,15 +9,35 @@ export interface Biopsy {
   status: string;
 }
 
+export interface RadiologyStudy {
+  id: number;
+  orthanc_study_id: string;
+  modality: string;
+  description: string;
+  date: string;
+}
+
+/** Avancement du dossier, calculé par le backend (dossier d'analyse le plus avancé). */
+export interface PatientProgress {
+  /** Étape en cours, ou `null` si aucune analyse n'est ouverte. */
+  step: string | null;
+  /** Diagnostic validé. */
+  completed: boolean;
+  /** Nombre de dossiers d'analyse ouverts. */
+  analyses: number;
+}
+
 export interface Patient {
   id: number;
   name: string;
   age: number;
   folder_id: string;
   biopsies: Biopsy[];
+  radiology_studies?: RadiologyStudy[];
   birth_date?: string;
   family_history?: string;
   medical_history?: string;
+  progress?: PatientProgress;
 }
 
 export interface PatientInput {
