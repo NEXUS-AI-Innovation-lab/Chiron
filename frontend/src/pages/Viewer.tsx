@@ -1379,16 +1379,15 @@ export default function Viewer() {
             Pas de barre de navigation ici : l'écran appartient à l'image.
             Mais le praticien doit toujours savoir QUEL dossier il regarde et
             comment en sortir, d'où un retour explicitement libellé. */}
-        <div className="wg-overlay-bar absolute left-4 top-4 z-20 flex items-center gap-1 p-1.5">
+        <div className="wg-overlay-bar absolute left-4 top-4 z-20 flex items-center gap-1 p-1.5 pr-4">
           <button
             onClick={() => navigate("/dashboard")}
-            className="wg-overlay-btn"
-            title="Revenir à la liste des dossiers"
+            className="wg-overlay-btn bg-white/10 pr-3.5 text-overlay-ink"
+            title="Revenir à la file de travail"
           >
-            <ArrowBackIcon fontSize="small" /> Dossiers
+            <ArrowBackIcon fontSize="small" /> Retour à la file
           </button>
-          <span className="wg-overlay-sep" />
-          <div className="px-2">
+          <div className="pl-2">
             <div className="text-[13px] font-semibold leading-tight text-overlay-ink">
               {patientName}
             </div>
@@ -1399,7 +1398,7 @@ export default function Viewer() {
         {/* ---------- Légende de collaboration ----------
             La couleur d'un tracé indique son auteur : c'est l'information
             centrale d'une plateforme partagée entre médecins. */}
-        <div className="wg-overlay-bar pointer-events-none absolute left-4 top-[74px] z-20 p-3">
+        <div className="wg-overlay-bar pointer-events-none absolute left-4 top-[80px] z-20 p-3">
           <div className="mb-2 flex items-center gap-1.5 text-xs text-overlay-muted">
             <PersonIcon sx={{ fontSize: 13 }} /> Auteurs des tracés
           </div>
@@ -1587,18 +1586,19 @@ export default function Viewer() {
           une zone de LECTURE et de SAISIE, pas d'observation. */}
       {showSidebar && !showSuccessModal && (
         <aside className="z-20 flex w-[450px] flex-col border-l border-line bg-surface">
-          <div className="border-b border-line px-5 py-4">
-            <h2 className="wg-h2">
-              {isAnnotationMode ? "Compte rendu anatomopathologique" : "Nouvelle extraction"}
+          <div className="border-b border-line px-6 py-5">
+            <h2 className="wg-panel-title">
+              {isAnnotationMode ? "Compte rendu" : "Nouvelle extraction"}
             </h2>
-            <p className="wg-sub mt-0.5">
-              {patientName}, dossier <span className="wg-id">{folderId}</span>
+            <p className="mt-0.5 text-[13px] text-muted">
+              {isAnnotationMode ? "Anatomopathologie · " : ""}
+              {patientName} · <span className="wg-id">{folderId}</span>
             </p>
           </div>
 
           {!isAnnotationMode ? (
             /* ---------- Mode création : pas de formulaire OLGA ---------- */
-            <div className="wg-scroll flex-1 overflow-y-auto p-5">
+            <div className="wg-scroll flex-1 overflow-y-auto px-6 py-5">
               <div className="mb-5">
                 <label className="wg-label" htmlFor="extraction-label">
                   Nom de l'extraction
@@ -1618,15 +1618,15 @@ export default function Viewer() {
             </div>
           ) : (
             /* ---------- Mode annotation : workflow OLGA ---------- */
-            <div className="wg-scroll flex-1 overflow-y-auto p-5">
+            <div className="wg-scroll flex-1 overflow-y-auto px-6 py-5">
               {aiSuggestion && (
-                <div className="mb-5 rounded-lg border border-line bg-raised p-4">
-                  <h3 className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-ink">
-                    <SmartToyIcon sx={{ fontSize: 16 }} /> Analyse InstanSeg
+                <div className="mb-5 rounded-2xl border border-line bg-surface p-4 shadow-[var(--wg-shadow-card)]">
+                  <h3 className="wg-panel-section mb-2 flex items-center gap-2">
+                    <SmartToyIcon sx={{ fontSize: 18 }} className="text-accent-text" /> Analyse InstanSeg
                   </h3>
                   {/* Aide au diagnostic, jamais un diagnostic : la mesure est
                       présentée telle quelle, sans interprétation. */}
-                  <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-muted">
+                  <pre className="whitespace-pre-wrap rounded-xl bg-raised p-3 font-mono text-xs leading-relaxed text-muted">
                     {aiSuggestion}
                   </pre>
                 </div>
@@ -1690,12 +1690,12 @@ export default function Viewer() {
           )}
 
           {/* ---------- Actions du panneau ---------- */}
-          <div className="flex gap-2 border-t border-line px-5 py-4">
+          <div className="flex gap-2 border-t border-line px-6 py-4">
             {!isAnnotationMode ? (
               <button
                 onClick={handleSaveAction}
                 disabled={loading}
-                className="wg-btn wg-btn-primary flex-1"
+                className="wg-btn wg-btn-primary wg-btn-lg flex-1"
               >
                 {loading ? "Création…" : "Créer le dossier d'analyse"}
               </button>
@@ -1705,7 +1705,7 @@ export default function Viewer() {
                   <button
                     onClick={handlePrevWorkflowStep}
                     disabled={workflow.status === "saving"}
-                    className="wg-btn wg-btn-secondary"
+                    className="wg-btn wg-btn-secondary wg-btn-lg"
                   >
                     Retour
                   </button>
@@ -1714,13 +1714,13 @@ export default function Viewer() {
                 <button
                   onClick={handleNextWorkflowStep}
                   disabled={workflow.status === "saving" || !olgaForm.schema}
-                  className="wg-btn wg-btn-primary flex-1"
+                  className="wg-btn wg-btn-primary wg-btn-lg flex-1"
                 >
                   {workflow.status === "saving"
                     ? "Enregistrement…"
                     : currentStep + 1 < STEP_COUNT
-                      ? `Valider l'étape ${currentStep + 1}/${STEP_COUNT}`
-                      : `Valider l'étape ${STEP_COUNT}/${STEP_COUNT}`}
+                      ? `Valider l'étape ${currentStep + 1} sur ${STEP_COUNT}`
+                      : `Valider l'étape ${STEP_COUNT} sur ${STEP_COUNT}`}
                 </button>
 
                 {isWorkflowFinished && (

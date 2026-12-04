@@ -767,8 +767,8 @@ textarea.wg-input {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 36px;
-  min-width: 36px;
+  height: 40px;
+  min-width: 40px;
   padding: 0 10px;
   border: none;
   border-radius: var(--wg-radius-pill);
@@ -789,6 +789,33 @@ textarea.wg-input {
 .wg-overlay-btn[data-active="true"] {
   background: var(--wg-accent);
   color: var(--wg-accent-ink);
+}
+.wg-overlay-btn:focus-visible,
+.wg-overlay-action:focus-visible {
+  outline: 2px solid var(--wg-accent);
+  outline-offset: 2px;
+}
+/* Repère de lecture posé sur l'image (identité, coupe, fenêtre). */
+.wg-overlay-caption {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--wg-overlay-muted);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+/* --- Panneau latéral des visionneuses (planches 05 et 07) --- */
+.wg-panel-title {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--wg-ink);
+  letter-spacing: -0.01em;
+}
+.wg-panel-section {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--wg-ink);
 }
 .wg-overlay-sep {
   width: 1px;
@@ -867,4 +894,15 @@ textarea.wg-input {
   letter-spacing: -0.01em;
 }
 
+}
+
+/* Mini-carte de la lame (OpenSeadragon) : vignette arrondie posée sur
+   l'image, comme les autres éléments flottants (planche 05). */
+#openseadragon-viewer .navigator {
+  margin: 16px !important;
+  border: 1px solid var(--wg-overlay-line) !important;
+  border-radius: 16px;
+  background: var(--wg-imaging) !important;
+  opacity: 1 !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
 }

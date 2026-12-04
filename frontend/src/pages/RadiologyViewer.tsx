@@ -61,6 +61,17 @@ interface RadiologyViewerProps {
  * Le libellé disparaît sous 1024 px pour que la barre tienne sur une ligne,
  * l'infobulle prenant alors le relais.
  */
+/** Nom en clair de chaque outil, affiché sur l'image pour l'outil actif. */
+const TOOL_LABELS: Record<string, string> = {
+  Wwwc: "contraste",
+  Pan: "déplacer",
+  Length: "mesurer",
+  RectangleRoi: "rectangle",
+  EllipticalRoi: "ellipse",
+  ArrowAnnotate: "texte",
+  Eraser: "gomme",
+};
+
 const Outil = ({
   tool,
   label,
@@ -79,9 +90,10 @@ const Outil = ({
     data-active={activeTool === tool}
     className="wg-overlay-btn"
     title={label}
+    aria-label={label}
+    aria-pressed={activeTool === tool}
   >
     {icon}
-    <span className="hidden lg:inline">{label}</span>
   </button>
 );
 
@@ -417,101 +429,101 @@ export default function RadiologyViewer({
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-imaging">
-      {/* ================== BARRE DE TRAVAIL ==================
-          Pas de barre de navigation applicative ici : l'écran est dédié à
-          l'examen. Une seule bande regroupe le retour, l'identité du dossier
-          et les outils, pour rendre le maximum de hauteur à l'image. */}
-      <div className="flex flex-wrap items-center gap-1 border-b border-overlay-line bg-overlay px-3 py-2">
-        <button
-          onClick={() => navigate("/dashboard")}
-          className="wg-overlay-btn"
-          title="Revenir à la liste des dossiers"
-        >
-          <ArrowBackIcon fontSize="small" /> Dossiers
-        </button>
-
-        <span className="wg-overlay-sep" />
-
-        <div className="px-2">
-          <div className="text-[13px] font-semibold leading-tight text-overlay-ink">
-            Examen radiologique
+    <div className="flex h-screen w-screen overflow-hidden bg-imaging">
+      {/* ================== IMAGE DICOM ==================
+          Pas de barre de navigation applicative : l'écran appartient à
+          l'examen. Le retour, l'identité du dossier et les outils flottent
+          sur l'image (planche 07), qui garde toute la hauteur. */}
+      <div className="relative flex flex-1 items-center justify-center bg-imaging">
+        {isLoading && (
+          <div className="absolute z-20 text-sm text-overlay-muted">
+            Chargement de l'examen…
           </div>
-          <div className="wg-id leading-tight text-overlay-muted">{patientId}</div>
+        )}
+        <div
+          ref={viewerRef}
+          className="h-full w-full cursor-crosshair"
+          onContextMenu={(e) => e.preventDefault()}
+        />
+
+        {/* Repère de lecture : quel dossier, quel examen. */}
+        <div className="wg-overlay-caption pointer-events-none absolute left-5 top-[84px] z-10">
+          <div>Dossier {patientId}</div>
+          <div>Examen radiologique</div>
         </div>
 
-        <span className="wg-overlay-sep" />
-
-        {/* Navigation dans l'image */}
-        <Outil tool="Wwwc" label="Contraste" icon={<ContrastIcon fontSize="small" />} activeTool={activeTool} onSelect={changeTool} />
-        <Outil tool="Pan" label="Déplacer" icon={<OpenWithIcon fontSize="small" />} activeTool={activeTool} onSelect={changeTool} />
-
-        <span className="wg-overlay-sep" />
-
-        {/* Mesures et annotations */}
-        <Outil tool="Length" label="Mesurer" icon={<StraightenIcon fontSize="small" />} activeTool={activeTool} onSelect={changeTool} />
-        <Outil tool="RectangleRoi" label="Rectangle" icon={<CropSquareIcon fontSize="small" />} activeTool={activeTool} onSelect={changeTool} />
-        <Outil tool="EllipticalRoi" label="Ellipse" icon={<RadioButtonUncheckedIcon fontSize="small" />} activeTool={activeTool} onSelect={changeTool} />
-        <Outil tool="ArrowAnnotate" label="Texte" icon={<TextFormatIcon fontSize="small" />} activeTool={activeTool} onSelect={changeTool} />
-
-        <span className="wg-overlay-sep" />
-
-        <Outil tool="Eraser" label="Gomme" icon={<DeleteOutlineIcon fontSize="small" />} activeTool={activeTool} onSelect={changeTool} />
-        <button
-          onClick={handleClearAll}
-          className="wg-overlay-btn hover:text-[#ff9c9c]"
-          title="Effacer toutes les annotations de cet examen"
+        {/* ---------- Barre d'outils flottante ---------- */}
+        <div
+          role="toolbar"
+          aria-label="Outils de l'examen"
+          className="wg-overlay-bar absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-0.5 p-1.5"
         >
-          <DeleteSweepIcon fontSize="small" />
-          <span className="hidden lg:inline">Tout effacer</span>
-        </button>
-
-        {/* Identité du praticien : ce nom signe le compte rendu et l'export
-            PDF, il doit rester visible pendant la saisie. */}
-        <div className="ml-auto flex items-center gap-2 px-2">
-          <span
-            aria-hidden="true"
-            className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-overlay-muted"
+          <button
+            onClick={() => navigate("/dashboard")}
+            className="wg-overlay-btn bg-white/10 pr-3.5 text-overlay-ink"
+            title="Revenir à la file de travail"
           >
-            <PersonIcon sx={{ fontSize: 15 }} />
-          </span>
-          <div className="text-right">
-            <div className="text-[13px] font-medium leading-tight text-overlay-ink">
-              {finalUser.name}
-            </div>
-            <div className="text-[11px] leading-tight text-overlay-muted">
-              {finalUser.profession}
-            </div>
-          </div>
+            <ArrowBackIcon fontSize="small" /> Retour à la file
+          </button>
+
+          <span className="wg-overlay-sep" />
+
+          {/* Navigation dans l'image */}
+          <Outil tool="Wwwc" label="Contraste" icon={<ContrastIcon fontSize="small" />} activeTool={activeTool} onSelect={changeTool} />
+          <Outil tool="Pan" label="Déplacer" icon={<OpenWithIcon fontSize="small" />} activeTool={activeTool} onSelect={changeTool} />
+
+          <span className="wg-overlay-sep" />
+
+          {/* Mesures et annotations */}
+          <Outil tool="Length" label="Mesurer" icon={<StraightenIcon fontSize="small" />} activeTool={activeTool} onSelect={changeTool} />
+          <Outil tool="RectangleRoi" label="Rectangle" icon={<CropSquareIcon fontSize="small" />} activeTool={activeTool} onSelect={changeTool} />
+          <Outil tool="EllipticalRoi" label="Ellipse" icon={<RadioButtonUncheckedIcon fontSize="small" />} activeTool={activeTool} onSelect={changeTool} />
+          <Outil tool="ArrowAnnotate" label="Texte" icon={<TextFormatIcon fontSize="small" />} activeTool={activeTool} onSelect={changeTool} />
+
+          <span className="wg-overlay-sep" />
+
+          <Outil tool="Eraser" label="Gomme" icon={<DeleteOutlineIcon fontSize="small" />} activeTool={activeTool} onSelect={changeTool} />
+          <button
+            onClick={handleClearAll}
+            className="wg-overlay-btn hover:text-[#ff9c9c]"
+            title="Effacer toutes les annotations de cet examen"
+            aria-label="Effacer toutes les annotations de cet examen"
+          >
+            <DeleteSweepIcon fontSize="small" />
+          </button>
+        </div>
+
+        {/* L'outil actif est nommé en clair : l'icône seule ne suffit pas. */}
+        <div className="wg-overlay-caption pointer-events-none absolute bottom-5 left-5 z-10" aria-live="polite">
+          Outil : {TOOL_LABELS[activeTool] ?? activeTool}
         </div>
       </div>
 
-      <div className="flex flex-1 overflow-hidden">
-        {/* ================== IMAGE DICOM ================== */}
-        <div className="relative flex flex-1 items-center justify-center bg-imaging">
-          {isLoading && (
-            <div className="absolute z-20 text-sm text-overlay-muted">
-              Chargement de l'examen…
-            </div>
-          )}
-          <div
-            ref={viewerRef}
-            className="h-full w-full cursor-crosshair"
-            onContextMenu={(e) => e.preventDefault()}
-          />
-        </div>
-
         {/* ================== COMPTE RENDU ==================
             Zone de saisie : elle suit le thème de l'application, pas l'image. */}
-        <aside className="flex w-[380px] flex-col border-l border-line bg-surface">
-          <div className="border-b border-line px-5 py-4">
-            <h2 className="wg-h2">Compte rendu</h2>
-            <p className="wg-sub mt-0.5">
-              Dossier <span className="wg-id">{patientId}</span>
+        <aside className="flex w-[400px] shrink-0 flex-col border-l border-line bg-surface">
+          <div className="border-b border-line px-6 py-5">
+            <h2 className="wg-panel-title">Examen</h2>
+            <p className="mt-0.5 text-[13px] text-muted">
+              Radiologie · dossier <span className="wg-id">{patientId}</span>
             </p>
+            {/* Identité du praticien : ce nom signe le compte rendu et
+                l'export PDF, il reste visible pendant la saisie. */}
+            <div className="mt-3 flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-raised text-muted"
+              >
+                <PersonIcon sx={{ fontSize: 15 }} />
+              </span>
+              <p className="text-[13px] text-ink">
+                Signé par <span className="font-semibold">{finalUser.name}</span>
+                {finalUser.profession ? <span className="text-muted">, {finalUser.profession}</span> : null}
+              </p>
+            </div>
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col p-5">
+          <div className="flex min-h-0 flex-1 flex-col px-6 py-5">
             {/* Traçabilité : sur une plateforme collaborative, savoir qui a
                 modifié l'examen en dernier est une information clinique. */}
             <div className="mb-4 flex items-start gap-2.5 rounded-lg border border-line bg-raised p-3">
@@ -526,8 +538,8 @@ export default function RadiologyViewer({
               </div>
             </div>
 
-            <label className="wg-label" htmlFor="radio-report">
-              Observations cliniques
+            <label className="wg-panel-section mb-2 block" htmlFor="radio-report">
+              Compte rendu
             </label>
             <textarea
               id="radio-report"
@@ -576,7 +588,6 @@ export default function RadiologyViewer({
             </div>
           </div>
         </aside>
-      </div>
     </div>
   );
 }
