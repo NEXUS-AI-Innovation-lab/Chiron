@@ -23,6 +23,7 @@ import { useStoredState } from '../features/patients/useStoredState';
 import { matchesQuery } from '../features/patients/search';
 import SearchField from '../components/ui/SearchField';
 import QueueFilters from '../features/patients/QueueFilters';
+import BulkBar from '../features/patients/BulkBar';
 import ChoiceMenu from '../components/ui/ChoiceMenu';
 import { QUEUE_SORT_IDS, QUEUE_SORTS, activityTime, type QueueSort } from '../features/patients/activity';
 import { progressRank } from '../features/patients/patientStatus';
@@ -104,6 +105,24 @@ export default function Dashboard() {
     };
     return narrowed.filter((patient) => matchesStatus(patient, status)).sort(compare[sortBy]);
   }, [narrowed, status, sortBy]);
+  // Sélection pour les actions groupées (US-031). Seuls les dossiers encore
+  // affichés comptent : un filtre ne doit jamais cacher un dossier coché.
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const selection = visible.filter((patient) => selectedIds.has(patient.id));
+  const selected = new Set(selection.map((patient) => patient.id));
+  const toggle = (id: number) =>
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const toggleAll = (ids: number[], checked: boolean) => setSelectedIds(checked ? new Set(ids) : new Set());
+  const replacePatients = (updated: Patient[]) => {
+    const byId = new Map(updated.map((patient) => [patient.id, patient]));
+    setPatients((current) => current.map((patient) => byId.get(patient.id) ?? patient));
+  };
+
   const filtersActive = status !== 'tous' || reviewer !== 'tous';
   const clearAll = () => {
     setQuery('');
@@ -277,7 +296,20 @@ export default function Dashboard() {
               </button>
             </div>
           ) : view === 'tableau' ? (
-            <PatientTable patients={visible} {...actionOptions} />
+            <PatientTable
+              patients={visible}
+              {...actionOptions}
+              selected={selected}
+              onToggle={toggle}
+              onToggleAll={toggleAll}
+            >
+              <BulkBar
+                selection={selection}
+                onClear={() => setSelectedIds(new Set())}
+                onUpdated={replacePatients}
+                onDeleted={fetchPatients}
+              />
+            </PatientTable>
           ) : (
             <div className="space-y-3">
               {visible.map((patient) => (
