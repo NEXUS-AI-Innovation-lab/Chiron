@@ -241,8 +241,8 @@ def health():
 @app.post("/segment", response_model=SegmentResult)
 async def segment(
     file: UploadFile = File(...),
-    model: str = Query("brightfield_nuclei", enum=MODELS),
-    target: str = Query("nuclei", enum=TARGETS),
+    model: str = Query("brightfield_nuclei", json_schema_extra={"enum": MODELS}),
+    target: str = Query("nuclei", json_schema_extra={"enum": TARGETS}),
     pixel_size: Optional[float] = Query(None),
 ):
     try:
@@ -264,8 +264,8 @@ async def segment(
 @app.post("/segment/mask")
 async def segment_mask(
     file: UploadFile = File(...),
-    model: str = Query("brightfield_nuclei", enum=MODELS),
-    target: str = Query("nuclei", enum=TARGETS),
+    model: str = Query("brightfield_nuclei", json_schema_extra={"enum": MODELS}),
+    target: str = Query("nuclei", json_schema_extra={"enum": TARGETS}),
     pixel_size: Optional[float] = Query(None),
     colorize: bool = Query(True),
 ):
@@ -293,10 +293,10 @@ async def segment_mask(
 @app.post("/segment/points", response_model=list[BlobPoints])
 async def segment_points(
     file: UploadFile = File(...),
-    model: str = Query("brightfield_nuclei", enum=MODELS),
-    target: str = Query("nuclei", enum=TARGETS),
+    model: str = Query("brightfield_nuclei", json_schema_extra={"enum": MODELS}),
+    target: str = Query("nuclei", json_schema_extra={"enum": TARGETS}),
     pixel_size: Optional[float] = Query(None),
-    mode: str = Query("polygon", enum=["pixel", "polygon", "pylgone"]),
+    mode: str = Query("polygon", json_schema_extra={"enum": ["pixel", "polygon", "pylgone"]}),
 ):
     """Returns blobs as JSON with either all pixels or contour points only."""
     selected_mode = "polygon" if mode == "pylgone" else mode
