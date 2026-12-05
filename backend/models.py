@@ -42,6 +42,14 @@ class Patient(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    # Analyses IA lancées sur les lames du dossier (US-131).
+    analysis_jobs = relationship(
+        "AnalysisJob",
+        back_populates="patient",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="AnalysisJob.id",
+    )
 
 class Practitioner(Base):
     """Praticien connu de l'application (US-127).
@@ -221,3 +229,39 @@ class WorkflowStepState(Base):
     )
 
     workflow = relationship("WorkflowState", back_populates="steps")
+
+
+class AnalysisJob(Base):
+    """Analyse IA d'une lame, exécutée en arrière-plan sur le serveur (US-131).
+
+    `scope` : « zone » (la région `region`) ou « lame » (toute la lame, fond
+    blanc exclu). `status` : en_attente, en_cours, terminee, echouee,
+    annulee ou interrompue (serveur redémarré pendant le calcul).
+    `result` : noyaux détectés et densité, jamais une probabilité de cancer.
+    """
+
+    __tablename__ = "analysis_jobs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(
+        Integer, ForeignKey("patients.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    biopsy_id = Column(
+        Integer, ForeignKey("biopsies.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    scope = Column(String, nullable=False)
+    region = Column(JSON, nullable=True)
+    status = Column(String, nullable=False, default="en_attente")
+    percent = Column(Integer, nullable=False, default=0)
+    # Phase en cours ou motif d'échec, lisible par le praticien.
+    message = Column(String, nullable=True)
+    cancel_requested = Column(Boolean, nullable=False, default=False, server_default=false())
+    result = Column(JSON, nullable=True)
+
+    created_by = Column(String, nullable=True)
+    created_by_id = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+
+    patient = relationship("Patient", back_populates="analysis_jobs")

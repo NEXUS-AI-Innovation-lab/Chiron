@@ -19,7 +19,8 @@ import ActionMenu from './ui/ActionMenu';
 import UrgentPill from './ui/UrgentPill';
 import ReviewerLabel from './ui/ReviewerLabel';
 import ActivityNote from '../features/patients/ActivityNote';
-import { examCount, plural, slideCount, statusOf, toneText } from '../features/patients/patientStatus';
+import { aiAnalysisLabel, examCount, plural, slideCount, statusOf, toneText } from '../features/patients/patientStatus';
+import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
 import { usePatientActions, type PatientActionsOptions } from '../features/patients/usePatientActions';
 
 interface PatientCardProps extends PatientActionsOptions {
@@ -31,6 +32,7 @@ const PatientCard = ({ patient, ...options }: PatientCardProps) => {
   const status = statusOf(patient);
   const slides = slideCount(patient);
   const exams = examCount(patient);
+  const aiLabel = aiAnalysisLabel(patient);
 
   return (
     <article className="wg-card px-6 py-5" aria-label={`Dossier de ${patient.name}`}>
@@ -72,6 +74,11 @@ const PatientCard = ({ patient, ...options }: PatientCardProps) => {
                 </p>
               )}
             </>
+          )}
+          {aiLabel && (
+            <p className="flex items-center gap-2">
+              <SmartToyOutlinedIcon sx={{ fontSize: 16 }} className="text-muted" /> {aiLabel}
+            </p>
           )}
           <div className="pt-1" title="Relecteur du dossier">
             <ReviewerLabel reviewer={patient.reviewer} size={20} />

@@ -74,10 +74,19 @@ def last_activity_of(patient: models.Patient) -> Optional[datetime]:
     return max(known) if known else None
 
 
+def latest_analysis_of(patient: models.Patient) -> Optional[dict]:
+    """Dernière analyse IA lancée sur le dossier (US-131), ou None."""
+    if not patient.analysis_jobs:
+        return None
+    job = patient.analysis_jobs[-1]
+    return {"id": job.id, "status": job.status, "percent": job.percent}
+
+
 def _annotate(patient: models.Patient) -> models.Patient:
     """Ajoute les attributs calculés lus par PatientSchema (from_attributes)."""
     patient.progress = progress_of(patient)
     patient.last_activity = last_activity_of(patient)
+    patient.ai_analysis = latest_analysis_of(patient)
     return patient
 
 

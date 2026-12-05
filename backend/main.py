@@ -25,6 +25,7 @@ from clients.instanseg import instanseg_client
 from migrations import apply_migrations_safely
 from routers import account, analysis, biopsies, extractions, health, patients, practitioners, radiology
 from routers.dependencies import require_user
+from services import analysis_jobs
 from services.errors import ServiceError
 from workflow.router import router as workflow_router
 
@@ -36,6 +37,8 @@ async def lifespan(app: FastAPI):
     Remplace `@app.on_event("shutdown")`, déprécié par FastAPI (dette C7).
     """
     apply_migrations_safely()
+    # Analyses IA en arrière-plan (US-131) : un seul fil, démarré ici.
+    analysis_jobs.start_worker()
     yield
     # Le client HTTP d'InstanSeg garde un pool de connexions ouvert.
     await instanseg_client.close()
