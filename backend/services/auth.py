@@ -32,6 +32,12 @@ _jwks_client = PyJWKClient(config.SUPABASE_JWKS_URL, cache_keys=True, lifespan=3
 # Ne jamais accepter « none » ni HS256 avec une clé publique.
 _ALGORITHMS = ["ES256", "RS256"]
 
+# Tolérance sur les dates du jeton (iat, exp), en secondes. Depuis PyJWT
+# 2.10, un jeton dont l'émission (iat) paraît dans le futur est refusé :
+# deux secondes d'avance de l'horloge de Supabase sur celle du serveur
+# suffisaient à rejeter la session juste après la connexion.
+_CLOCK_LEEWAY = 30
+
 
 @dataclass(frozen=True)
 class CurrentUser:
@@ -68,6 +74,7 @@ def verify_token(token: str) -> CurrentUser:
             algorithms=_ALGORITHMS,
             audience=config.SUPABASE_JWT_AUDIENCE,
             issuer=config.SUPABASE_JWT_ISSUER,
+            leeway=_CLOCK_LEEWAY,
             options={"require": ["exp", "sub", "iss", "aud"]},
         )
     except jwt.ExpiredSignatureError:
