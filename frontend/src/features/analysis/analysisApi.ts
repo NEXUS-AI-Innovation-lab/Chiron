@@ -59,11 +59,33 @@ export interface AnalysisResult {
   tumeur?: TumorMap;
 }
 
+/** Mesures InstanSeg des noyaux d'un ensemble de cases. */
+export interface NucleiMeasures {
+  noyaux: number;
+  cases: number;
+  aire_um2?: number;
+  /** Pléomorphisme : coefficient de variation des tailles. */
+  cv_aire?: number | null;
+  densite_mm2: number;
+  /** Densité optique moyenne (1 - gris) : plus basse, chromatine plus claire. */
+  intensite?: number | null;
+}
+
+/** Avis signé du praticien sur une zone. */
+export interface ZoneOpinion {
+  valeur: "retenue" | "faux_positif";
+  par: string;
+  le: string;
+}
+
 /** Zone suspecte : cases contiguës au-dessus du seuil de dépistage (US-090). */
 export interface TumorZone {
+  /** « A », « B »… ; « p1 », « p2 »… pour les petites zones, marquées « ? ». */
   nom: string;
-  /** « a_verifier » : les modèles de l'ensemble divergent sur cette zone. */
+  /** « a_verifier » : les modèles divergent, ou la zone est trop petite. */
   statut: "suspecte" | "a_verifier";
+  /** Moins de cases que le minimum : trop petite pour conclure. */
+  petite?: boolean;
   cases: number;
   proba_moy: number;
   proba_max: number;
@@ -72,6 +94,9 @@ export interface TumorZone {
   bbox: AnalysisRegion;
   /** [colonne, ligne] des cases de la zone, sur la grille de la carte. */
   cellules?: [number, number][];
+  /** Noyaux de la zone comparés à ceux du tissu non suspect de la lame. */
+  explication?: { zone: NucleiMeasures; reference: NucleiMeasures };
+  avis?: ZoneOpinion;
 }
 
 /**
@@ -85,6 +110,10 @@ export interface TumorMap {
   encodeur?: string;
   pas_px?: number;
   pas_um?: number;
+  /** Taille de pixel utilisée, en µm. */
+  mpp?: number;
+  sources?: string[];
+  incertitude_max?: number;
   /** La lame ne déclare pas sa taille de pixel : 0,5 µm supposé. */
   mpp_suppose?: boolean;
   origine?: { x: number; y: number };
@@ -162,26 +191,65 @@ export const hasTumorMap = (result: AnalysisResult | null | undefined) =>
   Boolean(result?.tumeur?.cases && result.tumeur.cases.length > 0);
 
 /**
- * Couleur d'une probabilité, du violet sombre (faible) au jaune (forte),
- * à la manière de la palette « inferno » du notebook.
+ * Couleur d'une probabilité (planche 05) : ardoise pour un tissu sans
+ * alerte, ambre au seuil de dépistage, rouge pour une probabilité forte.
  */
-const INFERNO: [number, number, number][] = [
-  [0, 0, 4],
-  [87, 16, 110],
-  [188, 55, 84],
-  [249, 142, 9],
-  [252, 255, 164],
+const TUMOR_SCALE: [number, number, number][] = [
+  [46, 60, 85],
+  [217, 162, 79],
+  [201, 75, 75],
 ];
 
 export function tumorColor(probability: number): string {
-  const t = Math.min(1, Math.max(0, probability)) * (INFERNO.length - 1);
-  const i = Math.min(INFERNO.length - 2, Math.floor(t));
+  const t = Math.min(1, Math.max(0, probability)) * (TUMOR_SCALE.length - 1);
+  const i = Math.min(TUMOR_SCALE.length - 2, Math.floor(t));
   const f = t - i;
-  const [r, g, b] = INFERNO[i].map((c, k) => Math.round(c + (INFERNO[i + 1][k] - c) * f));
+  const [r, g, b] = TUMOR_SCALE[i].map((c, k) => Math.round(c + (TUMOR_SCALE[i + 1][k] - c) * f));
   return `rgb(${r}, ${g}, ${b})`;
 }
 
 /** Dégradé CSS de la légende, assorti à `tumorColor`. */
-export const TUMOR_GRADIENT = `linear-gradient(to right, ${INFERNO.map(
-  ([r, g, b], k) => `rgb(${r}, ${g}, ${b}) ${(k / (INFERNO.length - 1)) * 100}%`,
+export const TUMOR_GRADIENT = `linear-gradient(to right, ${TUMOR_SCALE.map(
+  ([r, g, b], k) => `rgb(${r}, ${g}, ${b}) ${(k / (TUMOR_SCALE.length - 1)) * 100}%`,
 ).join(", ")})`;
+
+/** Pourcentage arrondi, à la française : « 97 % ». */
+export const percent = (value: number) => `${Math.round(value * 100)} %`;
+
+/** Étiquette d'une zone sur la lame : « A 97 % ± 2 », « ? 58 % ± 31 ». */
+export const zoneBadge = (zone: TumorZone) => (zone.petite ? "?" : zone.nom);
+
+/** Intitulé d'une zone : « Zone A · suspecte », « Petite zone · à vérifier ». */
+export const zoneTitle = (zone: TumorZone) =>
+  `${zone.petite ? "Petite zone" : `Zone ${zone.nom}`} · ${
+    zone.statut === "suspecte" ? "suspecte" : "à vérifier"
+  }`;
+
+/** Zones nommées par une lettre (les petites zones n'en font pas partie). */
+export const namedZones = (map: TumorMap | undefined) =>
+  (map?.zones ?? []).filter((zone) => !zone.petite);
+
+export async function setZoneOpinion(
+  jobId: number,
+  zone: string,
+  avis: ZoneOpinion["valeur"] | null,
+): Promise<TumorZone> {
+  const response = await axios.put<TumorZone>(
+    `${API_URL}/analyses/${jobId}/zones/${encodeURIComponent(zone)}/avis`,
+    { avis },
+  );
+  return response.data;
+}
+
+/** L'analyse avec une zone mise à jour (après un avis du praticien). */
+export function withZone(job: AnalysisJob, zone: TumorZone): AnalysisJob {
+  const map = job.result?.tumeur;
+  if (!job.result || !map?.zones) return job;
+  return {
+    ...job,
+    result: {
+      ...job.result,
+      tumeur: { ...map, zones: map.zones.map((z) => (z.nom === zone.nom ? zone : z)) },
+    },
+  };
+}

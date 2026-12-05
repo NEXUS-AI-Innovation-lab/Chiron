@@ -89,16 +89,32 @@ class CarteTumorale:
         except Exception as erreur:
             self.erreur = f"Carte tumorale interrompue : {erreur}"[:300]
 
-    def bilan(self) -> dict:
+    def bilan(self, mesures: Optional[List[tuple]] = None) -> dict:
+        """Carte, zones et explication de chaque zone.
+
+        :param mesures: noyaux InstanSeg de l'analyse, repère de la lame :
+            (centre x, centre y, aire en px, intensité). Ils expliquent les
+            zones en les comparant au tissu non suspect de la même lame.
+        """
         seuils = self.reglages.get("seuils_calibres", {})
-        zones, petites = _zones(
+        seuil = seuils.get("depistage", 0.5)
+        zones, petites, lisse = _zones(
             self.cases,
-            seuil=seuils.get("depistage", 0.5),
+            seuil=seuil,
             min_cases=self._min_cases(),
             incertitude_max=self.reglages.get("incertitude_a_verifier", 0.3),
         )
         ox, oy = self.origine
         surface_case_mm2 = (self.pas * self.mpp / 1000.0) ** 2
+
+        # Chaque noyau rejoint la case qui contient son centre.
+        par_case: Dict[Tuple[int, int], List[tuple]] = {}
+        for cx, cy, aire, intensite in mesures or []:
+            cle = (int((cx - ox) // self.pas), int((cy - oy) // self.pas))
+            par_case.setdefault(cle, []).append((aire, intensite))
+        non_suspectes = [cle for cle, p in lisse.items() if p < seuil]
+        reference = _mesurer(non_suspectes, par_case, self.mpp, surface_case_mm2)
+
         for zone in zones + petites:
             c0, l0, c1, l1 = zone.pop("grille")
             zone["bbox"] = {
@@ -108,18 +124,28 @@ class CarteTumorale:
                 "height": (l1 - l0 + 1) * self.pas,
             }
             zone["surface_mm2"] = round(zone["cases"] * surface_case_mm2, 4)
+            if mesures:
+                zone["explication"] = {
+                    "zone": _mesurer(
+                        [tuple(c) for c in zone["cellules"]], par_case, self.mpp, surface_case_mm2
+                    ),
+                    "reference": reference,
+                }
         return {
             "modele": self.reglages.get("nom"),
             "encodeur": self.reglages.get("encodeur"),
+            "sources": self.reglages.get("sources_entrainement"),
             "pas_px": self.pas,
             "pas_um": round(self.pas_um, 1),
+            "mpp": self.mpp,
             "mpp_suppose": self.mpp_suppose,
             "origine": {"x": ox, "y": oy},
             "seuils": seuils,
+            "incertitude_max": self.reglages.get("incertitude_a_verifier", 0.3),
             # [colonne, ligne, probabilité calibrée, incertitude]
             "cases": [[gx, gy, round(p, 3), round(u, 3)] for (gx, gy), (p, u) in sorted(self.cases.items())],
-            "zones": zones,
-            "petites_zones": len(petites),
+            # Zones suspectes, puis petites zones « à vérifier ».
+            "zones": zones + petites,
             "erreur": self.erreur,
         }
 
@@ -148,8 +174,32 @@ def _lisser(cases: Dict[Tuple[int, int], Tuple[float, float]]) -> Dict[Tuple[int
     return lisse
 
 
-def _zones(cases, seuil: float, min_cases: int, incertitude_max: float) -> Tuple[List[dict], List[dict]]:
-    """Zones suspectes : cases contiguës dont la probabilité lissée dépasse le seuil."""
+def _mesurer(cles, par_case, mpp: float, surface_case_mm2: float) -> dict:
+    """Mesures InstanSeg des noyaux d'un ensemble de cases."""
+    noyaux = [noyau for cle in cles for noyau in par_case.get(cle, [])]
+    surface = len(cles) * surface_case_mm2
+    if not noyaux:
+        return {"noyaux": 0, "cases": len(cles), "densite_mm2": 0}
+    aires = np.array([aire for aire, _i in noyaux], dtype=float) * mpp**2
+    intensites = [i for _a, i in noyaux if i is not None]
+    return {
+        "noyaux": len(noyaux),
+        "cases": len(cles),
+        "aire_um2": round(float(aires.mean()), 1),
+        # Pléomorphisme : coefficient de variation des tailles.
+        "cv_aire": round(float(aires.std() / aires.mean()), 2) if aires.mean() else None,
+        "densite_mm2": round(len(noyaux) / surface) if surface else 0,
+        "intensite": round(float(np.mean(intensites)), 2) if intensites else None,
+    }
+
+
+def _zones(cases, seuil: float, min_cases: int, incertitude_max: float):
+    """Cases contiguës dont la probabilité lissée dépasse le seuil.
+
+    :returns: (zones suspectes, petites zones, probabilités lissées). Une
+        zone est « à vérifier » si les modèles divergent (incertitude) ou si
+        elle est trop petite pour conclure.
+    """
     lisse = _lisser(cases)
     restantes = {cle for cle, p in lisse.items() if p >= seuil}
     groupes = []
@@ -181,13 +231,20 @@ def _zones(cases, seuil: float, min_cases: int, incertitude_max: float) -> Tuple
             # Cases de la zone, pour en tracer le contour exact sur la lame.
             "cellules": sorted([list(c) for c in groupe]),
         }
-        zone["statut"] = "a_verifier" if zone["incertitude"] > incertitude_max else "suspecte"
-        (zones if len(groupe) >= min_cases else petites).append(zone)
+        zone["petite"] = len(groupe) < min_cases
+        zone["statut"] = (
+            "a_verifier" if zone["petite"] or zone["incertitude"] > incertitude_max else "suspecte"
+        )
+        (petites if zone["petite"] else zones).append(zone)
 
     zones.sort(key=lambda z: -z["proba_moy"] * z["cases"])
     for rang, zone in enumerate(zones):
         zone["nom"] = _nom(rang)
-    return zones, petites
+    # Les petites zones n'ont pas de lettre : la lame les marque « ? ».
+    petites.sort(key=lambda z: -z["proba_moy"])
+    for rang, zone in enumerate(petites):
+        zone["nom"] = f"p{rang + 1}"
+    return zones, petites, lisse
 
 
 def _nom(rang: int) -> str:

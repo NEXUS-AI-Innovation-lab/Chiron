@@ -260,6 +260,9 @@ class AnalysisJob(Base):
     message = Column(String, nullable=True)
     cancel_requested = Column(Boolean, nullable=False, default=False, server_default=false())
     result = Column(JSON, nullable=True)
+    # Avis du praticien sur les zones de la carte tumorale (US-090), par nom
+    # de zone. À part de `result`, qui pèse plusieurs Mo avec les contours.
+    zone_opinions = Column(JSON, nullable=True)
 
     created_by = Column(String, nullable=True)
     created_by_id = Column(String, nullable=True)

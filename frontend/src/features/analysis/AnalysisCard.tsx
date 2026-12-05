@@ -1,23 +1,20 @@
 /**
- * Carte « Analyse IA » du panneau de la visionneuse (planche 05, US-131).
+ * Carte « Analyse IA » du panneau de la visionneuse (planche 05).
  *
  * Deux périmètres : la zone affichée, ou toute la lame (le fond blanc est
  * ignoré). L'analyse tourne sur le serveur : la carte suit son avancement
- * et peut l'annuler. Le résultat réunit une mesure des noyaux (InstanSeg,
- * sans interprétation) et la carte du modèle tumoral (US-090) : des zones
- * suspectes et leur probabilité, issues d'un modèle de recherche.
+ * et peut l'annuler (US-131). Terminée, elle liste les zones suspectes du
+ * modèle tumoral avec « % ± incertitude » et mène à l'explication de
+ * chacune (US-090). Sans carte tumorale (analyse ancienne, modèle
+ * injoignable), elle présente les mesures des noyaux.
  */
 
-import SmartToyIcon from "@mui/icons-material/SmartToy";
+import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import RemoveRedEyeOutlinedIcon from "@mui/icons-material/RemoveRedEyeOutlined";
+import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 
-import type {
-  AnalysisJob,
-  AnalysisRegion,
-  AnalysisResult,
-  AnalysisScope,
-  TumorMap,
-} from "./analysisApi";
-import { isActive } from "./analysisApi";
+import type { AnalysisJob, AnalysisResult, AnalysisScope, TumorMap, TumorZone } from "./analysisApi";
+import { isActive, namedZones, percent, zoneBadge, zoneTitle } from "./analysisApi";
 
 interface AnalysisCardProps {
   job: AnalysisJob | null;
@@ -29,8 +26,10 @@ interface AnalysisCardProps {
   mine: boolean;
   onStart: (scope: AnalysisScope) => void;
   onCancel: () => void;
-  /** Recadre la lame sur une zone suspecte. */
-  onFocusZone: (region: AnalysisRegion) => void;
+  /** Recadre la lame sur une zone. */
+  onFocusZone: (zone: TumorZone) => void;
+  /** Ouvre l'explication d'une zone (planche 14). */
+  onExplainZone: (zone: TumorZone) => void;
 }
 
 const STATUS_LABEL: Record<AnalysisJob["status"], string> = {
@@ -42,93 +41,168 @@ const STATUS_LABEL: Record<AnalysisJob["status"], string> = {
   interrompue: "Interrompue",
 };
 
-const fmt = (value: number) => value.toLocaleString("fr-FR");
+const fmt = (value: number, digits = 0) =>
+  value.toLocaleString("fr-FR", { maximumFractionDigits: digits });
 
-function Result({ result }: { result: AnalysisResult }) {
-  if (result.tiles_analysed === 0) {
-    return (
-      <p className="text-[13px] text-muted">
-        Aucun tissu détecté dans {result.scope === "zone" ? "cette zone" : "cette lame"} : rien à
-        analyser.
-      </p>
-    );
+/** « Phikon-v2 · 19 organes » : l'encodeur et l'étendue de l'entraînement. */
+function modelLabel(map: TumorMap) {
+  const encoder = (map.encodeur ?? "").split("/").pop()?.replace("phikon", "Phikon") || "Modèle";
+  const organs = (map.sources ?? []).join(" ").match(/(\d+)\s*organes/);
+  return organs ? `${encoder} · ${organs[1]} organes` : encoder;
+}
+
+/** Comparaison courte des noyaux d'une zone, pour sa ligne de liste. */
+function zoneHint(zone: TumorZone) {
+  const surface = `${fmt(zone.surface_mm2, 3)} mm²`;
+  if (zone.petite) return `${surface} · trop petite pour conclure`;
+  const ex = zone.explication;
+  if (ex?.zone.aire_um2 && ex.reference.aire_um2) {
+    const ratio = ex.zone.aire_um2 / ex.reference.aire_um2;
+    if (ratio >= 1.1) return `${surface} · noyaux ${fmt(ratio, 1)}× plus grands`;
+    if (ratio <= 0.9) return `${surface} · noyaux ${fmt(1 / ratio, 1)}× plus petits`;
+    return `${surface} · noyaux de taille habituelle`;
   }
+  if (zone.statut === "a_verifier") return `${surface} · les modèles divergent`;
+  return surface;
+}
+
+/** Pastille « 97 % ± 2 », rouge pour une zone suspecte, ambre à vérifier. */
+export function ZonePercent({ zone }: { zone: TumorZone }) {
+  const tone =
+    zone.statut === "suspecte" ? "bg-danger-soft text-danger-text" : "bg-warn-soft text-warn-text";
+  return (
+    <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-bold ${tone}`}>
+      {percent(zone.proba_moy)} ± {Math.round(zone.incertitude * 100)}
+    </span>
+  );
+}
+
+/** Lettre de la zone dans un disque, comme sur la lame. */
+export function ZoneDot({ zone }: { zone: TumorZone }) {
+  const tone = zone.statut === "suspecte" ? "bg-danger text-white" : "bg-warn text-[#241703]";
+  return (
+    <span
+      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-bold ${tone}`}
+      aria-hidden="true"
+    >
+      {zoneBadge(zone)}
+    </span>
+  );
+}
+
+function TumorSummary({
+  map,
+  onFocus,
+  onExplain,
+}: {
+  map: TumorMap;
+  onFocus: (zone: TumorZone) => void;
+  onExplain: (zone: TumorZone) => void;
+}) {
+  const zones = map.zones ?? [];
+  const first = namedZones(map)[0] ?? zones[0];
+  const depistage = map.seuils?.depistage ?? 0.5;
+  return (
+    <>
+      <p className="mb-3 text-[13px] text-muted">
+        {fmt(map.cases?.length ?? 0)} cases de {fmt(map.pas_um ?? 0)} µm · échelle{" "}
+        {map.mpp_suppose ? "supposée" : "lue"} : {fmt(map.mpp ?? 0.5, 2)} µm/px
+      </p>
+
+      {zones.length === 0 ? (
+        <p className="mb-3 text-[13px] text-ink">
+          Aucune zone au-dessus du seuil de dépistage ({percent(depistage)}).
+        </p>
+      ) : (
+        <ul className="mb-3 space-y-2.5" aria-label="Zones suspectes">
+          {zones.map((zone) => {
+            const discarded = zone.avis?.valeur === "faux_positif";
+            return (
+              <li key={zone.nom} className={`flex items-center gap-3 ${discarded ? "opacity-50" : ""}`}>
+                <ZoneDot zone={zone} />
+                <button
+                  type="button"
+                  onClick={() => onExplain(zone)}
+                  className="min-w-0 flex-1 text-left"
+                  title="Voir l'explication de cette zone"
+                >
+                  <span className="block truncate text-[14px] font-medium text-ink">
+                    {zoneTitle(zone)}
+                    {zone.avis && (
+                      <span className="ml-2 text-[12px] font-semibold text-muted">
+                        {discarded ? "faux positif" : "retenue"}
+                      </span>
+                    )}
+                  </span>
+                  <span className="block truncate text-[12px] text-muted">{zoneHint(zone)}</span>
+                </button>
+                <ZonePercent zone={zone} />
+                <button
+                  type="button"
+                  onClick={() => onFocus(zone)}
+                  className="shrink-0 rounded-full p-1 text-muted hover:bg-raised hover:text-ink"
+                  title="Voir la zone sur la lame"
+                  aria-label={`Voir ${zoneTitle(zone)} sur la lame`}
+                >
+                  <RemoveRedEyeOutlinedIcon sx={{ fontSize: 18 }} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <p className="mb-3 rounded-xl bg-canvas px-3 py-2.5 text-[12px] leading-snug text-muted">
+        Seuils calibrés : dépistage {percent(depistage)}
+        {map.seuils?.alerte_forte !== undefined && <> · alerte forte {percent(map.seuils.alerte_forte)}</>}.
+        Le « ± » mesure le désaccord entre 5 modèles.
+      </p>
+      <p className="mb-3 flex gap-2 rounded-xl bg-warn-soft px-3 py-2.5 text-[12px] leading-snug text-warn-text">
+        <WarningAmberRoundedIcon sx={{ fontSize: 16 }} className="mt-px shrink-0" />
+        Aide au diagnostic : les pourcentages sont calibrés mais ne remplacent pas votre lecture.
+        Modèle de recherche, usage non clinique.
+      </p>
+      {map.erreur && <p className="wg-note wg-note-danger mb-3">{map.erreur}</p>}
+      {first && (
+        <button
+          type="button"
+          onClick={() => onExplain(first)}
+          className="flex items-center gap-1.5 text-[13px] font-semibold text-accent-text hover:underline"
+        >
+          Voir l'explication {first.petite ? "de la petite zone" : `de la zone ${first.nom}`}
+          <ArrowForwardIcon sx={{ fontSize: 16 }} />
+        </button>
+      )}
+    </>
+  );
+}
+
+/** Mesures des noyaux, pour une analyse sans carte tumorale. */
+function NucleiResult({ result }: { result: AnalysisResult }) {
   const rows: [string, string][] = [["Noyaux détectés", fmt(result.nuclei)]];
   if (result.density_per_mm2 !== undefined) {
     rows.push(["Densité", `${fmt(result.density_per_mm2)} noyaux / mm²`]);
   } else {
     rows.push(["Densité", `${fmt(result.density_per_mpx)} noyaux / Mpx`]);
   }
-  if (result.mean_area_um2) rows.push(["Taille moyenne", `${fmt(result.mean_area_um2)} µm²`]);
-  else if (result.mean_area_px) rows.push(["Taille moyenne", `${fmt(result.mean_area_px)} px²`]);
+  if (result.mean_area_um2) rows.push(["Taille moyenne", `${fmt(result.mean_area_um2, 1)} µm²`]);
+  else if (result.mean_area_px) rows.push(["Taille moyenne", `${fmt(result.mean_area_px, 1)} px²`]);
   if (result.analysed_area_mm2 !== undefined) {
-    rows.push(["Tissu analysé", `${fmt(result.analysed_area_mm2)} mm²`]);
+    rows.push(["Tissu analysé", `${fmt(result.analysed_area_mm2, 3)} mm²`]);
   }
-  return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
-      {rows.map(([label, value]) => (
-        <div key={label} className="contents">
-          <dt className="text-muted">{label}</dt>
-          <dd className="text-right font-semibold text-ink">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-const pct = (value: number) => `${Math.round(value * 100)} %`;
-
-/** Zones suspectes de la carte tumorale, de la plus marquée à la moins marquée. */
-function TumorZones({ map, onFocus }: { map: TumorMap; onFocus: (region: AnalysisRegion) => void }) {
-  if (!map.cases) {
-    return (
-      <p className="text-[12px] text-muted">
-        Carte tumorale indisponible : {map.erreur ?? "le modèle n'a pas tourné"}.
-      </p>
-    );
-  }
-  const zones = map.zones ?? [];
   return (
     <>
-      {zones.length === 0 ? (
-        <p className="text-[13px] text-muted">
-          Aucune zone au-dessus du seuil de {pct(map.seuils?.depistage ?? 0.5)} sur{" "}
-          {map.cases.length.toLocaleString("fr-FR")} cases de tissu.
-        </p>
-      ) : (
-        <ul className="space-y-1" aria-label="Zones suspectes">
-          {zones.map((zone) => (
-            <li key={zone.nom}>
-              <button
-                type="button"
-                onClick={() => onFocus(zone.bbox)}
-                className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-raised"
-                title="Recadrer la lame sur cette zone"
-              >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[#22d3ee] text-[12px] font-bold text-ink">
-                  {zone.nom}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[13px] font-semibold text-ink">
-                    {pct(zone.proba_moy)}
-                    {zone.statut === "a_verifier" && (
-                      <span className="ml-2 text-[12px] font-medium text-warn-text">à vérifier</span>
-                    )}
-                  </span>
-                  <span className="block text-[12px] text-muted">
-                    {zone.surface_mm2.toLocaleString("fr-FR")} mm² · max {pct(zone.proba_max)} · ±{" "}
-                    {pct(zone.incertitude)}
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {map.erreur && <p className="wg-note wg-note-danger mt-2">{map.erreur}</p>}
-      {map.mpp_suppose && (
-        <p className="mt-2 text-[11px] text-muted">
-          La lame ne déclare pas sa résolution : 0,5 µm par pixel supposé.
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
+        {rows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-muted">{label}</dt>
+            <dd className="text-right font-semibold text-ink">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {result.tumeur?.erreur && (
+        <p className="mt-3 text-[12px] text-muted">
+          Carte tumorale indisponible : {result.tumeur.erreur}.
         </p>
       )}
     </>
@@ -144,22 +218,23 @@ export default function AnalysisCard({
   onStart,
   onCancel,
   onFocusZone,
+  onExplainZone,
 }: AnalysisCardProps) {
   const running = isActive(job);
   const scopeLabel = job?.scope === "lame" ? "toute la lame" : "la zone affichée";
+  const result = job?.status === "terminee" ? job.result : null;
+  const map = result?.tumeur?.cases ? result.tumeur : null;
 
   return (
     <section
       aria-labelledby="carte-analyse-ia"
       className="mb-5 rounded-2xl border border-line bg-surface p-4 shadow-[var(--wg-shadow-card)]"
     >
-      <h3 id="carte-analyse-ia" className="wg-panel-section mb-3 flex items-center gap-2">
-        <SmartToyIcon sx={{ fontSize: 18 }} className="text-accent-text" /> Analyse IA
-        {job && (
-          <span className="ml-auto text-[12px] font-medium text-muted">
-            {STATUS_LABEL[job.status]}
-          </span>
-        )}
+      <h3 id="carte-analyse-ia" className="mb-1.5 flex items-baseline gap-2">
+        <span className="text-[16px] font-bold text-ink">Analyse IA</span>
+        <span className="ml-auto text-[12px] text-muted">
+          {map ? modelLabel(map) : job ? STATUS_LABEL[job.status] : ""}
+        </span>
       </h3>
 
       {running && job && (
@@ -200,20 +275,16 @@ export default function AnalysisCard({
         </>
       )}
 
-      {job?.status === "terminee" && job.result && (
-        <>
-          <p className="mb-3 text-[12px] text-muted">
-            Analyse de {scopeLabel} par {job.created_by ?? "un confrère"}.
-          </p>
-          <Result result={job.result} />
-          {job.result.tumeur && job.result.tiles_analysed > 0 && (
-            <div className="mt-4 border-t border-line pt-3">
-              <h4 className="mb-2 text-[13px] font-semibold text-ink">Zones suspectes</h4>
-              <TumorZones map={job.result.tumeur} onFocus={onFocusZone} />
-            </div>
-          )}
-        </>
+      {result && result.tiles_analysed === 0 && (
+        <p className="text-[13px] text-muted">
+          Aucun tissu détecté dans {result.scope === "zone" ? "cette zone" : "cette lame"} : rien à
+          analyser.
+        </p>
       )}
+      {result && result.tiles_analysed > 0 && map && (
+        <TumorSummary map={map} onFocus={onFocusZone} onExplain={onExplainZone} />
+      )}
+      {result && result.tiles_analysed > 0 && !map && <NucleiResult result={result} />}
 
       {job && ["echouee", "annulee", "interrompue"].includes(job.status) && (
         <p className="mb-1 text-[13px] text-muted">
@@ -227,13 +298,19 @@ export default function AnalysisCard({
 
       {error && <p className="wg-note wg-note-danger mt-3">{error}</p>}
 
+      {!running && !job && (
+        <p className="mb-1 text-[13px] text-muted">
+          Détecte les noyaux (InstanSeg) et estime, case par case, la probabilité de tissu
+          tumoral (Phikon-v2).
+        </p>
+      )}
       {!running && (
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className={`flex flex-wrap gap-2 ${job ? "mt-4 border-t border-line pt-3" : "mt-3"}`}>
           <button
             type="button"
             onClick={() => onStart("zone")}
             disabled={busy || disabled}
-            className="wg-btn wg-btn-primary wg-btn-sm"
+            className={`wg-btn wg-btn-sm ${job ? "wg-btn-secondary" : "wg-btn-primary"}`}
           >
             {job ? "Relancer sur la zone affichée" : "Analyser la zone affichée"}
           </button>
@@ -247,11 +324,6 @@ export default function AnalysisCard({
           </button>
         </div>
       )}
-
-      <p className="mt-3 text-[11px] leading-snug text-faint">
-        Noyaux détectés par InstanSeg ; zones suspectes estimées par un modèle de recherche
-        (Phikon-v2). Usage non clinique : une aide à la lecture, pas un diagnostic.
-      </p>
     </section>
   );
 }
