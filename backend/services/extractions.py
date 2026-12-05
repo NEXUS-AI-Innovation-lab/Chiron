@@ -1,8 +1,15 @@
-"""Extractions : régions découpées dans une lame, avec leur compte rendu et leurs dessins."""
+"""Zones exportées : régions d'une lame découpées à la demande (US-132).
+
+L'export n'est plus un passage obligé : on annote et on rédige le compte
+rendu directement sur la lame. Exporter une zone sert à la transmettre ou
+à la garder à part. Une zone dont le découpage ou l'envoi échoue n'est pas
+enregistrée (bug A8 corrigé).
+"""
 
 import os
 import shutil
 import time
+from datetime import datetime
 from typing import List
 
 from sqlalchemy.orm import Session
@@ -10,36 +17,12 @@ from sqlalchemy.orm import Session
 import config
 import models
 from clients.object_storage import object_storage
-from schemas.extractions import AnalysisPayload
+from schemas.extractions import ZoneExport
 from services import slide_processing
+from services.auth import CurrentUser
 from services.biopsies import download_biopsy_source
-from services.errors import Forbidden, InvalidInput, NotFound
-
-# Champs du formulaire de compte rendu, copiés tels quels du corps de la
-# requête vers la ligne `Extraction` (création comme mise à jour).
-REPORT_FIELDS = (
-    "prelevement_type",
-    "prelevement_date",
-    "block_number",
-    "fixation",
-    "staining",
-    "macro_obs",
-    "micro_obs",
-    "histo_type",
-    "sbr_grade",
-    "margins",
-    "hormonal_receptors",
-    "diagnosis",
-    "comments",
-    "status",
-    "pathologist",
-    "validation_date",
-)
-
-
-def _slide_count(data: AnalysisPayload):
-    """Le frontend peut envoyer une chaîne vide : seul un entier est conservé."""
-    return data.slide_count if isinstance(data.slide_count, int) else None
+from services.errors import Forbidden, InvalidInput, NotFound, ServiceError
+from services.patients import get_patient, safe_folder_name
 
 
 def _get_extraction(db: Session, extraction_id: int, detail: str) -> models.Extraction:
@@ -49,172 +32,95 @@ def _get_extraction(db: Session, extraction_id: int, detail: str) -> models.Extr
     return ext
 
 
-def create_from_region(db: Session, data: AnalysisPayload) -> dict:
-    """Découpe une région de la lame, l'envoie dans le stockage S3 et crée l'extraction.
-
-    Attention (bug A8 de docs/09-pieges-et-bugs.md) : une erreur de découpage
-    ou d'envoi est seulement journalisée, et l'extraction est créée quand même.
-    """
-    patient = (
-        db.query(models.Patient)
-        .filter(models.Patient.folder_id == data.patient_folder)
-        .first()
-    )
-    if not patient:
-        # Cette route créait autrefois un dossier patient (âge 0) à partir du
-        # corps de la requête : inacceptable sur un dossier médical.
-        raise NotFound(
-            "Dossier patient introuvable. Creez-le d'abord "
-            "(POST /patients) avant d'extraire une region."
-        )
-
-    safe_folder = "".join(
-        c for c in data.patient_folder if c.isalnum() or c in (" ", "-", "_")
-    ).strip()
-    patient_dir = os.path.join(config.DZI_FOLDER, safe_folder, "extractions")
-    os.makedirs(patient_dir, exist_ok=True)
-    filename_str = f"extraction_{int(time.time())}.svs"
-    output_path = os.path.join(patient_dir, filename_str)
-
-    if not patient.biopsies:
-        raise NotFound("Aucune biopsie disponible pour ce patient")
-    source_path = download_biopsy_source(
-        patient, prefix="chiron-roi", image_url=data.image_url
-    )
-
-    if source_path.exists():
-        try:
-            slide_processing.save_region_as_tiff(
-                source_path, data.x, data.y, data.width, data.height, output_path
-            )
-            try:
-                object_storage.upload_file(
-                    f"{safe_folder}/extractions/{filename_str}", output_path
-                )
-                if os.path.exists(output_path):
-                    os.remove(output_path)
-            except Exception as storage_err:
-                print(f"❌ Erreur stockage S3 : {storage_err}")
-        except Exception as e:
-            print(f"⚠️ Erreur PyVips: {e}")
-        finally:
-            source_path.unlink(missing_ok=True)
-
-    new_ext = models.Extraction(
-        patient_id=patient.id,
-        label=data.annotation_label,
-        dzi_url=f"{safe_folder}/extractions/{filename_str}",
-        x=data.x,
-        y=data.y,
-        w=data.width,
-        h=data.height,
-        owner=data.owner,
-        slide_count=_slide_count(data),
-        **{field: getattr(data, field) for field in REPORT_FIELDS},
-    )
-    db.add(new_ext)
-    db.commit()
-    db.refresh(new_ext)
-
+def _to_dict(e: models.Extraction) -> dict:
     return {
-        "message": "Dossier créé avec succès",
-        "id": new_ext.id,
-        "extraction_id": new_ext.id,
+        "id": e.id,
+        "filename": e.label,
+        "annotation_label": e.label,
+        "biopsy_id": e.biopsy_id,
+        "roi": {"x": e.x, "y": e.y, "w": e.w, "h": e.h},
+        "owner": e.owner,
+        "owner_id": e.owner_id,
+        "created_at": e.created_at.isoformat() + "Z" if e.created_at else None,
     }
 
 
-def save_annotations(db: Session, data: AnalysisPayload) -> dict:
-    """Met à jour le compte rendu et REMPLACE tous les dessins de l'extraction.
+def export_zone(db: Session, patient_id: int, data: ZoneExport, user: CurrentUser) -> dict:
+    """Découpe la zone dans la lame, l'envoie dans le stockage S3, puis l'enregistre.
 
-    Attention (piège B5) : tous les champs sont écrasés, y compris par des
-    valeurs vides si le frontend ne les envoie pas.
+    La ligne n'est créée qu'une fois le fichier stocké : un échec est
+    renvoyé au praticien et ne laisse pas de zone vide dans la liste.
     """
-    if not data.extraction_id:
-        raise InvalidInput("ID manquant")
-    ext = _get_extraction(db, data.extraction_id, "Introuvable")
+    patient = get_patient(db, patient_id)
+    biopsy = next((b for b in patient.biopsies if b.id == data.biopsy_id), None)
+    if biopsy is None:
+        raise NotFound("Cette lame n'appartient pas a ce dossier")
+    if data.width < 16 or data.height < 16:
+        raise InvalidInput("Zone trop petite : encadrez une région de la lame.")
 
-    ext.label = data.annotation_label
-    ext.slide_count = _slide_count(data)
-    for field in REPORT_FIELDS:
-        setattr(ext, field, getattr(data, field))
+    folder = safe_folder_name(patient.folder_id)
+    filename = f"zone_{int(time.time() * 1000)}.tif"
+    object_key = f"{folder}/extractions/{filename}"
+    output_dir = os.path.join(config.DZI_FOLDER, folder, "extractions")
+    os.makedirs(output_dir, exist_ok=True)
+    output_path = os.path.join(output_dir, filename)
 
-    db.query(models.Drawing).filter(models.Drawing.extraction_id == ext.id).delete()
-    for d in data.drawings:
-        db.add(
-            models.Drawing(
-                extraction_id=ext.id,
-                type=d.type,
-                x=d.x,
-                y=d.y,
-                w=d.w,
-                h=d.h,
-                radius=d.radius,
-                text=d.text,
-                points=d.points,
-                author=d.author,
-            )
+    source_path = download_biopsy_source(patient, prefix="chiron-roi", image_url=biopsy.image_url)
+    try:
+        x, y, w, h, _ = slide_processing.borner_region(
+            source_path, data.x, data.y, data.width, data.height
         )
+        try:
+            slide_processing.save_region_as_tiff(source_path, x, y, w, h, output_path)
+        except Exception as error:
+            raise ServiceError(f"Échec du découpage de la zone : {error}", status_code=500)
+        try:
+            object_storage.upload_file(object_key, output_path)
+        except Exception as error:
+            raise ServiceError(f"Échec de l'envoi de la zone au stockage : {error}", status_code=502)
+    finally:
+        source_path.unlink(missing_ok=True)
+        if os.path.exists(output_path):
+            os.remove(output_path)
+
+    count = len(patient.extractions)
+    zone = models.Extraction(
+        patient_id=patient.id,
+        biopsy_id=biopsy.id,
+        label=(data.label or "").strip() or f"Zone {count + 1}",
+        dzi_url=object_key,
+        x=x,
+        y=y,
+        w=w,
+        h=h,
+        owner=user.display_name,
+        owner_id=user.id,
+    )
+    db.add(zone)
+    patient.updated_at = datetime.utcnow()
     db.commit()
-    return {"message": "Mis à jour"}
+    db.refresh(zone)
+    return _to_dict(zone)
 
 
 def list_for_folder(db: Session, folder_id: str) -> List[dict]:
-    """Extractions d'un dossier (liste vide si le dossier n'existe pas)."""
+    """Zones exportées d'un dossier (liste vide si le dossier n'existe pas)."""
     patient = db.query(models.Patient).filter(models.Patient.folder_id == folder_id).first()
     if not patient:
         return []
-    return [
-        {
-            "id": e.id,
-            "filename": e.label,
-            "annotation_label": e.label,
-            # Bug A5 : ce fichier n'existe pas sur le disque (il est dans le stockage S3).
-            "url": f"{config.PUBLIC_API_URL}/dzi_data/{e.dzi_url}",
-            "roi": {"x": e.x, "y": e.y, "w": e.w, "h": e.h},
-            "diagnosis": e.diagnosis,
-            "status": e.status,
-            "owner": e.owner,
-        }
-        for e in patient.extractions
-    ]
+    return [_to_dict(e) for e in patient.extractions]
 
 
-def get_details(db: Session, extraction_id: int) -> dict:
-    """Compte rendu complet d'une extraction, avec ses dessins."""
-    ext = _get_extraction(db, extraction_id, "Non trouvé")
-    return {
-        "id": ext.id,
-        "filename": ext.label,
-        "annotation_label": ext.label,
-        "slide_count": ext.slide_count,
-        **{field: getattr(ext, field) for field in REPORT_FIELDS},
-        "drawings": [
-            {
-                "type": d.type,
-                "x": d.x,
-                "y": d.y,
-                "w": d.w,
-                "h": d.h,
-                "radius": d.radius,
-                "text": d.text,
-                "points": d.points,
-                "author": d.author,
-            }
-            for d in ext.drawings
-        ],
-    }
+def delete_extraction(db: Session, extraction_id: int, user: CurrentUser) -> dict:
+    """Supprime une zone exportée, réservé à son auteur.
 
-
-def delete_extraction(db: Session, extraction_id: int, username: str) -> dict:
-    """Supprime une extraction si `username` en est le propriétaire.
-
-    `username` est le nom de l'utilisateur CONNECTÉ, lu dans son jeton
-    Supabase par le routeur (sécurité S4 corrigée) : le client ne le choisit
-    plus.
+    L'auteur est reconnu par l'identifiant de son jeton ; pour les zones
+    antérieures à cet identifiant, par son nom affiché.
     """
-    ext = _get_extraction(db, extraction_id, "Not Found")
-    if ext.owner != username:
-        raise Forbidden("Forbidden")
+    ext = _get_extraction(db, extraction_id, "Zone introuvable")
+    mine = ext.owner_id == user.id if ext.owner_id else ext.owner == user.display_name
+    if not mine:
+        raise Forbidden("Seul l'auteur d'une zone exportée peut la supprimer.")
     try:
         object_storage.delete(ext.dzi_url)
     except Exception:

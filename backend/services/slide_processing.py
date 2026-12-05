@@ -91,11 +91,9 @@ def extraire_png(source_path: Path, x: int, y: int, largeur: int, hauteur: int) 
 def save_region_as_tiff(
     source_path: Path, x: int, y: int, width: int, height: int, output_path: str
 ) -> None:
-    """Enregistre une région de la lame en TIFF pyramidal (extraction).
+    """Enregistre une région de la lame en TIFF pyramidal (zone exportée).
 
-    Contrairement à `borner_region`, seule l'origine est bornée : une région
-    qui déborde de la lame fait échouer `extract_area` (comportement
-    historique de `POST /extract-roi`).
+    La région doit tenir dans la lame : la borner d'abord avec `borner_region`.
     """
     image = pyvips.Image.new_from_file(str(source_path), access="sequential")
     safe_x = max(0, min(x, image.width))
