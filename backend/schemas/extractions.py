@@ -35,6 +35,8 @@ class AnalysisPayload(BaseModel):
     width: int
     height: int
     patient_folder: str
+    # Lame visée (chemin du .dzi) quand le dossier en a plusieurs (US-043).
+    image_url: Optional[str] = None
     patient_name: str
     annotation_label: str
     extraction_id: Optional[int] = None

@@ -83,7 +83,9 @@ async def analyze_region(db: Session, data: AnalysisPayload) -> Dict[str, Any]:
 
     # Téléchargement de la lame source (potentiellement plusieurs centaines
     # de Mo) : hors boucle d'événements.
-    source_path = await run_in_threadpool(download_biopsy_source, patient, "chiron-ai")
+    source_path = await run_in_threadpool(
+        download_biopsy_source, patient, "chiron-ai", data.image_url
+    )
 
     try:
         safe_x, safe_y, safe_w, safe_h, pixel_size = await run_in_threadpool(

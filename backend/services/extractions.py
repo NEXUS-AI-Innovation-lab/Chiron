@@ -78,7 +78,9 @@ def create_from_region(db: Session, data: AnalysisPayload) -> dict:
 
     if not patient.biopsies:
         raise NotFound("Aucune biopsie disponible pour ce patient")
-    source_path = download_biopsy_source(patient, prefix="chiron-roi")
+    source_path = download_biopsy_source(
+        patient, prefix="chiron-roi", image_url=data.image_url
+    )
 
     if source_path.exists():
         try:
