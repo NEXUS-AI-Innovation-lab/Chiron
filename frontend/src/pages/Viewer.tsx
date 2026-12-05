@@ -1072,6 +1072,7 @@ export default function Viewer() {
     const viewport = viewerRef.current?.viewport;
     const center = viewport?.getCenter();
     setSelectedShapeIndex(null);
+    setDrawingSave("idle");
     navigate(`/viewer?url=${encodeURIComponent(next.image_url)}`, {
       replace: true,
       state: {
