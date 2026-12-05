@@ -9,12 +9,11 @@
  * revenir corriger une saisie sans dérouler tout le parcours à l'envers.
  *
  * L'état n'est jamais porté par la seule couleur (un pastillage vert/gris
- * serait illisible pour un daltonien) : un chiffre, une coche ou un cadenas
- * l'indiquent aussi, et l'infobulle l'énonce en toutes lettres.
+ * serait illisible pour un daltonien) : une coche, un point central ou un
+ * anneau vide l'indiquent aussi, et l'infobulle l'énonce en toutes lettres.
  */
 
 import CheckIcon from "@mui/icons-material/Check";
-import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 
 import type { WorkflowState } from "../workflowApi";
 
@@ -30,25 +29,38 @@ export default function WorkflowStepper({
   onSelect,
   disabled = false,
 }: WorkflowStepperProps) {
+  const last = state.steps.length - 1;
   return (
-    <ol className="mb-5 flex items-stretch gap-1" aria-label="Avancement du dossier">
-      {state.steps.map((step) => {
+    <ol className="mb-5 flex items-start" aria-label="Avancement du dossier">
+      {state.steps.map((step, index) => {
         const isValidated = step.validated_at !== null;
         const isCurrent = step.step === state.current_step;
         const isReachable = step.position <= state.max_reached_position;
         const isLocked = !isReachable;
         const canOpen = Boolean(onSelect) && isReachable && !isCurrent && !disabled;
+        const nextReached = index < last && state.steps[index + 1].position <= state.max_reached_position;
 
-        // Le trait supérieur porte l'état : plein et vert pour l'étape en
-        // cours, discret pour les autres.
-        const rail = isCurrent
-          ? "bg-accent"
-          : isValidated
-            ? "bg-accent/45"
-            : "bg-line";
+        // Pastilles reliées (planche 05) : coche pleine pour une étape
+        // validée, anneau à point central pour l'étape en cours, anneau vide
+        // pour une étape à venir. La forme porte l'état, pas seulement la
+        // couleur.
+        const dot = isValidated
+          ? "border-accent bg-accent text-white"
+          : isCurrent
+            ? "border-accent bg-surface"
+            : isLocked
+              ? "border-line-strong bg-surface"
+              : "border-accent/60 bg-surface";
 
         return (
-          <li key={step.step} className="flex-1">
+          <li key={step.step} className="relative flex-1">
+            {/* Trait vers l'étape suivante */}
+            {index < last && (
+              <span
+                aria-hidden="true"
+                className={`absolute left-1/2 top-[11px] h-[2px] w-full ${nextReached ? "bg-accent" : "bg-line"}`}
+              />
+            )}
             <button
               type="button"
               onClick={canOpen ? () => onSelect?.(step.step) : undefined}
@@ -61,49 +73,33 @@ export default function WorkflowStepper({
                     ? "Étape en cours"
                     : "Ouvrir cette étape"
               }
-              className={`w-full rounded-b-lg pb-1 pt-2 text-left ${
+              className={`relative flex w-full flex-col items-center rounded-lg px-1 pb-1 text-center ${
                 canOpen ? "cursor-pointer hover:bg-raised" : "cursor-default"
               }`}
             >
-              <span className={`mb-2 block h-[3px] rounded-full ${rail}`} />
-
-              <span className="flex items-center gap-1.5 px-1">
-                <span
-                  className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-semibold ${
-                    isValidated
-                      ? "bg-accent text-white"
-                      : isCurrent
-                        ? "bg-accent-soft text-accent-text"
-                        : "bg-raised text-faint"
-                  }`}
-                  aria-hidden="true"
-                >
-                  {isValidated ? (
-                    <CheckIcon sx={{ fontSize: 11 }} />
-                  ) : isLocked ? (
-                    <LockOutlinedIcon sx={{ fontSize: 10 }} />
-                  ) : (
-                    step.position
-                  )}
-                </span>
-                <span
-                  className={`truncate text-[13px] ${
-                    isCurrent
-                      ? "font-semibold text-ink"
-                      : isLocked
-                        ? "text-faint"
-                        : "text-muted"
-                  }`}
-                >
-                  {step.label}
-                </span>
+              <span
+                className={`flex h-6 w-6 items-center justify-center rounded-full border-2 ${dot}`}
+                aria-hidden="true"
+              >
+                {isValidated ? (
+                  <CheckIcon sx={{ fontSize: 14 }} />
+                ) : isCurrent ? (
+                  <span className="h-2 w-2 rounded-full bg-accent" />
+                ) : null}
               </span>
-
+              <span
+                className={`mt-2 block w-full truncate text-[12px] ${
+                  isCurrent ? "font-semibold text-ink" : isLocked ? "text-faint" : "text-muted"
+                }`}
+              >
+                {step.label}
+              </span>
               {isValidated && step.validated_by && (
-                <span className="mt-0.5 block truncate px-1 pl-6 text-[11px] text-faint">
-                  {step.validated_by}
-                </span>
+                <span className="block w-full truncate text-[11px] text-faint">{step.validated_by}</span>
               )}
+              <span className="sr-only">
+                {isValidated ? " (validée)" : isCurrent ? " (en cours)" : isLocked ? " (verrouillée)" : ""}
+              </span>
             </button>
           </li>
         );

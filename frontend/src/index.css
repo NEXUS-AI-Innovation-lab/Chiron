@@ -795,6 +795,38 @@ textarea.wg-input {
   outline: 2px solid var(--wg-accent);
   outline-offset: 2px;
 }
+/* Carte posée sur l'image (légende) : coins arrondis, pas une pilule. */
+.wg-overlay-card {
+  background: var(--wg-overlay);
+  border: 1px solid var(--wg-overlay-line);
+  border-radius: 14px;
+  color: var(--wg-overlay-ink);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+/* Bouton segmenté sur l'image (« Points / Masquer »). */
+.wg-overlay-seg {
+  height: 32px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--wg-radius-pill);
+  background: transparent;
+  color: var(--wg-overlay-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.wg-overlay-seg:hover {
+  color: var(--wg-overlay-ink);
+}
+.wg-overlay-seg-on {
+  background: #ffffff;
+  color: #16202c;
+  font-weight: 600;
+}
+.wg-overlay-seg-on:hover {
+  color: #16202c;
+}
+
 /* Repère de lecture posé sur l'image (identité, coupe, fenêtre). */
 .wg-overlay-caption {
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
@@ -901,8 +933,12 @@ textarea.wg-input {
 #openseadragon-viewer .navigator {
   margin: 16px !important;
   border: 1px solid var(--wg-overlay-line) !important;
-  border-radius: 16px;
+  border-radius: 14px;
   background: var(--wg-imaging) !important;
   opacity: 1 !important;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+#openseadragon-viewer .navigator .displayregion {
+  border-width: 2px !important;
+  border-radius: 4px;
 }
