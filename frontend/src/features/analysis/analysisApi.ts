@@ -48,8 +48,13 @@ export interface AnalysisResult {
   density_per_mm2?: number;
   mean_area_um2?: number | null;
   grid: DensityCell[];
-  /** Centres des noyaux, absents s'ils sont trop nombreux pour être affichés. */
-  points: [number, number][] | null;
+  /**
+   * Contour de chaque noyau, à plat : [x0, y0, x1, y1…] dans le repère de la
+   * lame. Absents s'ils sont trop nombreux pour être affichés.
+   */
+  contours?: number[][] | null;
+  /** Centres des noyaux, dans les analyses antérieures aux contours. */
+  points?: [number, number][] | null;
 }
 
 export interface AnalysisJob {
@@ -102,4 +107,14 @@ export async function getAnalysis(jobId: number): Promise<AnalysisJob> {
 export async function cancelAnalysis(jobId: number): Promise<AnalysisJob> {
   const response = await axios.post<AnalysisJob>(`${API_URL}/analyses/${jobId}/cancel`);
   return response.data;
+}
+
+/**
+ * Noyaux à dessiner sur la lame, à plat : un contour [x0, y0, x1, y1…], ou
+ * pour les analyses antérieures aux contours, le seul centre [x, y].
+ * `null` pour une analyse de toute la lame (trop de noyaux : carte de densité).
+ */
+export function aiNucleiOutlines(result: AnalysisResult): number[][] | null {
+  if (result.scope !== "zone") return null;
+  return result.contours ?? result.points ?? null;
 }

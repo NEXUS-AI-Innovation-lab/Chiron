@@ -30,7 +30,7 @@ import { useOlgaForm } from "../features/workflow/useOlgaForm";
 import { useWorkflow } from "../features/workflow/useWorkflow";
 import { useAuth } from "../features/auth/authContext";
 import AnalysisCard from "../features/analysis/AnalysisCard";
-import { isActive, type AnalysisScope } from "../features/analysis/analysisApi";
+import { aiNucleiOutlines, isActive, type AnalysisScope } from "../features/analysis/analysisApi";
 import { useAnalysis } from "../features/analysis/useAnalysis";
 import ZonesCard, { type ExportedZone } from "../features/zones/ZonesCard";
 import { apiFetch } from "../services/http";
@@ -789,7 +789,7 @@ export default function Viewer() {
   /**
    * Résultat de l'analyse sur la lame : carte de densité (une case par tuile
    * analysée, d'autant plus verte qu'elle compte de noyaux), et pour une
-   * zone, le centre de chaque noyau détecté.
+   * zone, le contour de chaque noyau détecté.
    */
   const renderAiLayer = () => {
     const viewer = viewerRef.current;
@@ -797,9 +797,9 @@ export default function Viewer() {
     const toScreen = (x: number, y: number) =>
       viewer.viewport.imageToViewerElementCoordinates(new OpenSeadragon.Point(x, y));
     const max = Math.max(1, ...aiResult.grid.map((cell) => cell.count));
-    const showPoints = aiResult.scope === "zone" && aiResult.points;
+    const outlines = aiNucleiOutlines(aiResult);
 
-    const cells = showPoints
+    const cells = outlines
       ? []
       : aiResult.grid.map((cell, index) => {
           const a = toScreen(cell.x, cell.y);
@@ -821,26 +821,48 @@ export default function Viewer() {
     // Seuls les noyaux visibles sont dessinés : une zone peut en compter
     // des milliers, redessinés à chaque mouvement de la lame.
     const bounds = viewer.viewport.viewportToImageRectangle(viewer.viewport.getBounds(true));
-    const visible = (showPoints ? aiResult.points! : []).filter(
-      ([x, y]) =>
-        x >= bounds.x && x <= bounds.x + bounds.width && y >= bounds.y && y <= bounds.y + bounds.height,
+    const visible = (outlines ?? []).filter(
+      (flat) =>
+        flat[0] >= bounds.x &&
+        flat[0] <= bounds.x + bounds.width &&
+        flat[1] >= bounds.y &&
+        flat[1] <= bounds.y + bounds.height,
     );
-    const dots = visible.slice(0, 5000).map(([x, y], index) => {
-      const point = toScreen(x, y);
+    const nuclei = visible.slice(0, 5000).map((flat, index) => {
+      if (flat.length < 6) {
+        // Analyse antérieure aux contours : seul le centre est connu.
+        const point = toScreen(flat[0], flat[1]);
+        return (
+          <circle
+            key={`noyau-${index}`}
+            cx={point.x}
+            cy={point.y}
+            r={2.5}
+            fill="#10b981"
+            stroke="#0c1117"
+            strokeWidth={0.5}
+            style={{ pointerEvents: "none" }}
+          />
+        );
+      }
+      const path: string[] = [];
+      for (let i = 0; i + 1 < flat.length; i += 2) {
+        const point = toScreen(flat[i], flat[i + 1]);
+        path.push(`${point.x.toFixed(1)},${point.y.toFixed(1)}`);
+      }
       return (
-        <circle
+        <polygon
           key={`noyau-${index}`}
-          cx={point.x}
-          cy={point.y}
-          r={2.5}
-          fill="#10b981"
-          stroke="#0c1117"
-          strokeWidth={0.5}
+          points={path.join(" ")}
+          fill="rgba(16, 185, 129, 0.15)"
+          stroke="#10b981"
+          strokeWidth={1.2}
+          strokeLinejoin="round"
           style={{ pointerEvents: "none" }}
         />
       );
     });
-    return [...cells, ...dots];
+    return [...cells, ...nuclei];
   };
 
   const renderTextOverlays = () => {
@@ -1376,7 +1398,7 @@ export default function Viewer() {
                 aria-pressed={showAiLayer}
                 className={`wg-overlay-seg ${showAiLayer ? "wg-overlay-seg-on" : ""}`}
               >
-                {aiResult.scope === "zone" && aiResult.points ? "Noyaux" : "Densité"}
+                {aiNucleiOutlines(aiResult) ? "Noyaux" : "Densité"}
               </button>
               <button
                 onClick={() => setShowAiLayer(false)}

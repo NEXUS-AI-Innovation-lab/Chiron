@@ -9,6 +9,8 @@ from typing import Optional
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
+from skimage.measure import approximate_polygon, find_contours
 import torch
 from instanseg import InstanSeg
 import uvicorn
@@ -56,6 +58,8 @@ class Instance(BaseModel):
     centroid_x: float
     centroid_y: float
     bbox: list[int]   # [y_min, x_min, y_max, x_max]
+    # Contour simplifié [x0, y0, x1, y1, …], repère de l'image ; seulement si contours=true.
+    contour: Optional[list[float]] = None
 
 class SegmentResult(BaseModel):
     model: str
@@ -64,7 +68,8 @@ class SegmentResult(BaseModel):
     image_shape: list[int]
     instance_count: int
     instances: list[Instance]
-    labeled_array: list[list[int]]
+    # Lourd (une valeur par pixel) : omis si labels=false.
+    labeled_array: Optional[list[list[int]]] = None
 
 
 class Point(BaseModel):
@@ -107,19 +112,37 @@ def _prepare(arr: np.ndarray) -> np.ndarray:
         out = (out - mn) / (mx - mn)
     return out
 
-def _instances(labeled: np.ndarray) -> list[Instance]:
+def _outline(mask: np.ndarray, y0: int, x0: int) -> Optional[list[float]]:
+    """Contour extérieur d'un noyau, simplifié à ~1 px près."""
+    contours = find_contours(np.pad(mask, 1).astype(np.uint8), 0.5)
+    if not contours:
+        return None
+    contour = approximate_polygon(max(contours, key=len), tolerance=0.8)
+    # find_contours renvoie (ligne, colonne) dans le masque bordé d'un pixel.
+    return [
+        round(float(value), 1)
+        for row, col in contour[:-1]
+        for value in (x0 + col - 1 + 0.5, y0 + row - 1 + 0.5)
+    ]
+
+
+def _instances(labeled: np.ndarray, contours: bool = False) -> list[Instance]:
+    # find_objects évite de parcourir toute l'image pour chaque noyau.
     out = []
-    for inst_id in np.unique(labeled):
-        if inst_id == 0:
+    for index, box in enumerate(ndimage.find_objects(labeled)):
+        if box is None:
             continue
-        mask = labeled == inst_id
-        ys, xs = np.where(mask)
+        inst_id = index + 1
+        mask = labeled[box] == inst_id
+        ys, xs = np.nonzero(mask)
+        y0, x0 = box[0].start, box[1].start
         out.append(Instance(
-            id=int(inst_id),
+            id=inst_id,
             area_px=int(mask.sum()),
-            centroid_x=round(float(xs.mean()), 2),
-            centroid_y=round(float(ys.mean()), 2),
-            bbox=[int(ys.min()), int(xs.min()), int(ys.max()) + 1, int(xs.max()) + 1],
+            centroid_x=round(float(xs.mean() + x0), 2),
+            centroid_y=round(float(ys.mean() + y0), 2),
+            bbox=[y0, x0, box[0].stop, box[1].stop],
+            contour=_outline(mask, y0, x0) if contours else None,
         ))
     return out
 
@@ -241,31 +264,33 @@ def health():
 @app.post("/segment", response_model=SegmentResult)
 async def segment(
     file: UploadFile = File(...),
-    model: str = Query("brightfield_nuclei", enum=MODELS),
-    target: str = Query("nuclei", enum=TARGETS),
+    model: str = Query("brightfield_nuclei", json_schema_extra={"enum": MODELS}),
+    target: str = Query("nuclei", json_schema_extra={"enum": TARGETS}),
     pixel_size: Optional[float] = Query(None),
+    contours: bool = Query(False, description="Joindre le contour de chaque instance"),
+    labels: bool = Query(True, description="Joindre la matrice d'étiquettes (volumineuse)"),
 ):
     try:
         arr = _to_array(await file.read())
         labeled, elapsed = _run(arr, model, target, pixel_size)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    instances = _instances(labeled)
+    instances = _instances(labeled, contours)
     return SegmentResult(
         model=model, target=target,
         processing_time_s=round(elapsed, 3),
         image_shape=list(arr.shape),
         instance_count=len(instances),
         instances=instances,
-        labeled_array=labeled.tolist(),
+        labeled_array=labeled.tolist() if labels else None,
     )
 
 
 @app.post("/segment/mask")
 async def segment_mask(
     file: UploadFile = File(...),
-    model: str = Query("brightfield_nuclei", enum=MODELS),
-    target: str = Query("nuclei", enum=TARGETS),
+    model: str = Query("brightfield_nuclei", json_schema_extra={"enum": MODELS}),
+    target: str = Query("nuclei", json_schema_extra={"enum": TARGETS}),
     pixel_size: Optional[float] = Query(None),
     colorize: bool = Query(True),
 ):
@@ -293,10 +318,10 @@ async def segment_mask(
 @app.post("/segment/points", response_model=list[BlobPoints])
 async def segment_points(
     file: UploadFile = File(...),
-    model: str = Query("brightfield_nuclei", enum=MODELS),
-    target: str = Query("nuclei", enum=TARGETS),
+    model: str = Query("brightfield_nuclei", json_schema_extra={"enum": MODELS}),
+    target: str = Query("nuclei", json_schema_extra={"enum": TARGETS}),
     pixel_size: Optional[float] = Query(None),
-    mode: str = Query("polygon", enum=["pixel", "polygon", "pylgone"]),
+    mode: str = Query("polygon", json_schema_extra={"enum": ["pixel", "polygon", "pylgone"]}),
 ):
     """Returns blobs as JSON with either all pixels or contour points only."""
     selected_mode = "polygon" if mode == "pylgone" else mode
