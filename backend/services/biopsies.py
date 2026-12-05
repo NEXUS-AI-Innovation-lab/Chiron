@@ -103,6 +103,11 @@ async def import_biopsy(
             source_path.unlink()
 
 
+def list_for_patient(db: Session, patient_id: int) -> List[models.Biopsy]:
+    """Lames du dossier, dans l'ordre d'import."""
+    return get_patient(db, patient_id).biopsies
+
+
 def find_biopsy(patient: models.Patient, image_url: Optional[str] = None) -> models.Biopsy:
     """Lame du dossier désignée par son `image_url`, ou la première importée.
 
