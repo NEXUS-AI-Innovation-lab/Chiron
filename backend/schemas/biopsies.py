@@ -13,3 +13,14 @@ class BiopsySchema(BaseModel):
     id: int
     image_url: Optional[str] = None
     status: str
+
+
+class ImportProgressSchema(BaseModel):
+    """Avancement du traitement d'une lame, côté serveur (US-039).
+
+    `phase` : « stockage » puis « decoupage ». `percent` : de 0 à 100 sur
+    l'ensemble du traitement serveur (l'envoi du fichier n'en fait pas partie).
+    """
+
+    phase: str
+    percent: int

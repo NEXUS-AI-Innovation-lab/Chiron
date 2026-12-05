@@ -9,7 +9,8 @@ import CropFreeIcon from '@mui/icons-material/CropFree';
 import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import axios from 'axios';
-import { uploadMedicalImage, type Patient } from '../services/api';
+import { getImportProgress, uploadMedicalImage, type Patient } from '../services/api';
+import { newImportId, overallPercent, phaseLabel, type ServerProgress } from '../features/imaging/importProgress';
 
 interface UploadMedicalImageProps {
   patients: Patient[];
@@ -132,7 +133,35 @@ export default function UploadMedicalImage({ patients, initialPatientId, onClose
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  // Suivi du traitement serveur d'une lame, une fois le fichier envoyé.
+  const [importId, setImportId] = useState<string | null>(null);
+  const [server, setServer] = useState<ServerProgress | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // Fichier envoyé, réponse pas encore reçue : on interroge le serveur
+  // chaque seconde pour faire avancer la barre pendant le découpage.
+  const waitingServer = sending && type === 'biopsy' && progress >= 100 && importId !== null;
+  useEffect(() => {
+    if (!waitingServer || !importId) return;
+    let active = true;
+    const poll = async () => {
+      try {
+        const next = await getImportProgress(importId);
+        if (active && next) setServer(next);
+      } catch {
+        /* suivi indisponible : la barre attend la réponse finale */
+      }
+    };
+    void poll();
+    const timer = window.setInterval(poll, 1000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [waitingServer, importId]);
+
+  const overall = overallPercent(type, progress, server);
+  const phase = phaseLabel(type, progress, server);
 
   const patient = patients.find((candidate) => String(candidate.id) === patientId);
   const occupied = hasType(patient, type);
@@ -173,11 +202,14 @@ export default function UploadMedicalImage({ patients, initialPatientId, onClose
       setError('Choisissez un dossier patient et un fichier.');
       return;
     }
+    const id = type === 'biopsy' ? newImportId() : null;
+    setImportId(id);
+    setServer(null);
     setSending(true);
     setProgress(0);
     setError(null);
     try {
-      await uploadMedicalImage(Number(patientId), type, file, setProgress);
+      await uploadMedicalImage(Number(patientId), type, file, setProgress, id ?? undefined);
       onUploaded();
       onClose();
     } catch (cause) {
@@ -303,29 +335,35 @@ export default function UploadMedicalImage({ patients, initialPatientId, onClose
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-3">
                   <p className="truncate text-[14px] font-bold text-ink">{file.name}</p>
-                  {sending && (
+                  {sending && progress < 100 && (
                     <p className="shrink-0 text-[12px] text-muted">
                       {size((file.size * progress) / 100)} sur {size(file.size)}
                     </p>
                   )}
                 </div>
                 {sending ? (
-                  <div
-                    className="mt-2 h-1.5 overflow-hidden rounded-full bg-raised"
-                    role="progressbar"
-                    aria-label={`Envoi de ${file.name}`}
-                    aria-valuenow={progress}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                  >
-                    <div className="h-full bg-accent transition-all" style={{ width: `${progress}%` }} />
-                  </div>
+                  <>
+                    <div
+                      className="mt-2 h-1.5 overflow-hidden rounded-full bg-raised"
+                      role="progressbar"
+                      aria-label={`Import de ${file.name}`}
+                      aria-valuenow={overall}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuetext={`${overall} % · ${phase}`}
+                    >
+                      <div className="h-full bg-accent transition-all" style={{ width: `${overall}%` }} />
+                    </div>
+                    <p className="mt-1.5 text-[12px] text-muted" aria-live="polite">
+                      {phase}
+                    </p>
+                  </>
                 ) : (
                   <p className="text-[12px] font-semibold text-accent-text">{size(file.size)} · prêt</p>
                 )}
               </div>
               {sending ? (
-                <span className="w-12 shrink-0 text-right text-[14px] font-bold text-ink">{progress} %</span>
+                <span className="w-12 shrink-0 text-right text-[14px] font-bold text-ink">{overall} %</span>
               ) : (
                 <button
                   type="button"
@@ -348,7 +386,13 @@ export default function UploadMedicalImage({ patients, initialPatientId, onClose
         </div>
 
         <div className="wg-modal-foot">
-          {sending && <p className="mr-auto text-[12px] text-muted">Gardez cette fenêtre ouverte pendant l’envoi.</p>}
+          {sending && (
+            <p className="mr-auto text-[12px] text-muted">
+              {waitingServer
+                ? 'Une grosse lame demande quelques minutes. Gardez cette fenêtre ouverte.'
+                : 'Gardez cette fenêtre ouverte pendant l’import.'}
+            </p>
+          )}
           <button onClick={onClose} disabled={sending} className="wg-btn wg-btn-quiet wg-btn-lg">
             Annuler
           </button>
@@ -357,7 +401,7 @@ export default function UploadMedicalImage({ patients, initialPatientId, onClose
             disabled={sending || !file || !patientId || occupied}
             className="wg-btn wg-btn-primary wg-btn-lg"
           >
-            <FileUploadOutlinedIcon fontSize="small" /> {sending ? 'Envoi…' : 'Importer le fichier'}
+            <FileUploadOutlinedIcon fontSize="small" /> {sending ? 'Import…' : 'Importer le fichier'}
           </button>
         </div>
       </div>

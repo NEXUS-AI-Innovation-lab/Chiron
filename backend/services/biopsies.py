@@ -14,14 +14,19 @@ import config
 import models
 import storage
 from clients.object_storage import ensure_bucket, object_storage
-from services import slide_processing, tile_cleanup
+from services import import_progress, slide_processing, tile_cleanup
 from services.errors import Conflict, InvalidInput, NotFound, ServiceError
 from services.patients import get_patient, safe_folder_name
 
 SLIDE_EXTENSIONS = {".svs", ".tif", ".tiff"}
 
 
-async def import_biopsy(db: Session, patient_id: int, file: UploadFile) -> models.Biopsy:
+async def import_biopsy(
+    db: Session,
+    patient_id: int,
+    file: UploadFile,
+    progress: Optional[import_progress.Tracker] = None,
+) -> models.Biopsy:
     """Importe une lame : copie temporaire, envoi dans le stockage S3, tuilage DZI, ligne en base.
 
     Un dossier ne porte qu'une lame : tout le reste de l'application
@@ -55,18 +60,26 @@ async def import_biopsy(db: Session, patient_id: int, file: UploadFile) -> model
             source_path = Path(temporary.name)
             while chunk := await file.read(8 * 1024 * 1024):
                 temporary.write(chunk)
+        if progress:
+            progress.set_file_size(source_path.stat().st_size)
 
         # Hors boucle d'événements : l'envoi d'une lame de plusieurs centaines
         # de mégaoctets gelait l'API entière.
         await run_in_threadpool(ensure_bucket)
         object_key = f"{folder_id}/{source_name}"
-        await run_in_threadpool(object_storage.upload_file, object_key, str(source_path))
+        await run_in_threadpool(
+            object_storage.upload_file,
+            object_key,
+            str(source_path),
+            progress.storage_bytes if progress else None,
+        )
 
         # Étape la plus longue (plusieurs minutes), purement synchrone.
         await run_in_threadpool(
             slide_processing.tile_to_dzi,
             source_path,
             patient_dir / Path(source_name).stem,
+            progress.tiling if progress else None,
         )
 
         biopsy = models.Biopsy(

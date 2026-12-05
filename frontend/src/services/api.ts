@@ -76,6 +76,8 @@ export const uploadMedicalImage = async (
   type: 'biopsy' | 'radiology',
   file: File,
   onProgress: (progress: number) => void,
+  /** Lame seulement : permet de suivre le traitement serveur (US-039). */
+  importId?: string,
 ) => {
   const formData = new FormData();
   formData.append('file', file);
@@ -83,6 +85,7 @@ export const uploadMedicalImage = async (
     `${API_URL}/patients/${patientId}/upload-${type}`,
     formData,
     {
+      params: importId ? { import_id: importId } : undefined,
       headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress: (event) => {
         if (event.total) onProgress(Math.round((event.loaded * 100) / event.total));
@@ -90,6 +93,20 @@ export const uploadMedicalImage = async (
     },
   );
   return response.data;
+};
+
+/**
+ * Avancement du traitement serveur d'une lame en cours d'import, ou null
+ * s'il n'a pas encore commencé (fichier pas encore reçu) ou est terminé.
+ */
+export const getImportProgress = async (importId: string): Promise<{ phase: string; percent: number } | null> => {
+  try {
+    const response = await axios.get<{ phase: string; percent: number }>(`${API_URL}/imports/${importId}`);
+    return response.data;
+  } catch (cause) {
+    if (axios.isAxiosError(cause) && cause.response?.status === 404) return null;
+    throw cause;
+  }
 };
 
 // Fonction pour récupérer la liste des patients
