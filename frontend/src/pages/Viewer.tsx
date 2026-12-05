@@ -188,6 +188,8 @@ export default function Viewer() {
         navigatorHeight: "128px",
         navigatorBackground: "#0c1117",
         navigatorOpacity: 1,
+        // Sinon la mini-carte reste cachée tant que la souris n'a pas survolé la lame.
+        navigatorAutoFade: false,
         navigatorBorderColor: "transparent",
         navigatorDisplayRegionColor: "#10b981",
         // Nos propres boutons de zoom et de deplacement remplacent ceux
@@ -398,6 +400,8 @@ export default function Viewer() {
     }
 
     if (currentTool !== "move") return;
+    // Sans cela, le calque parent reçoit le clic et efface la sélection.
+    e.stopPropagation();
     if (!isMine(shapes[index])) return;
 
     if (shapes[index].type !== "text") {
