@@ -1,8 +1,8 @@
 /**
- * État du workflow d'une extraction.
+ * Compte rendu d'un dossier patient (US-130).
  *
- * L'étape courante vient du serveur : rouvrir une extraction reprend là où
- * le travail s'était arrêté, au lieu de recommencer à « Prélèvement 1/4 ».
+ * L'étape courante vient du serveur : rouvrir le dossier, depuis n'importe
+ * laquelle de ses lames, reprend là où le travail s'était arrêté.
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -43,10 +43,7 @@ export interface UseWorkflowResult {
 
 const EMPTY_DATA: Record<string, unknown> = {};
 
-export function useWorkflow(
-  extractionId: number | null,
-  currentUser: string | null,
-): UseWorkflowResult {
+export function useWorkflow(patientId: number | null): UseWorkflowResult {
   const [state, setState] = useState<WorkflowState | null>(null);
   const [status, setStatus] = useState<WorkflowStatus>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -56,10 +53,10 @@ export function useWorkflow(
   const clearError = useCallback(() => setError(null), []);
 
   useEffect(() => {
-    if (!extractionId) return;
+    if (!patientId) return;
 
     let active = true;
-    getWorkflow(extractionId)
+    getWorkflow(patientId)
       .then((fresh) => {
         if (!active) return;
         setState(fresh);
@@ -78,7 +75,7 @@ export function useWorkflow(
     return () => {
       active = false;
     };
-  }, [extractionId, attempt]);
+  }, [patientId, attempt]);
 
   const currentIndex = state ? Math.max(0, state.current_position - 1) : 0;
   const isComplete = state?.is_complete ?? false;
@@ -93,18 +90,12 @@ export function useWorkflow(
 
   const saveCurrentStep = useCallback(
     async (data: Record<string, unknown>, validate: boolean): Promise<boolean> => {
-      if (!extractionId || !state) return false;
+      if (!patientId || !state) return false;
 
       setStatus("saving");
       setError(null);
       try {
-        const updated = await saveWorkflowStep(
-          extractionId,
-          state.current_step,
-          data,
-          currentUser,
-          validate,
-        );
+        const updated = await saveWorkflowStep(patientId, state.current_step, data, validate);
         setState(updated);
         setStatus("ready");
         return true;
@@ -118,17 +109,17 @@ export function useWorkflow(
         return false;
       }
     },
-    [extractionId, state, currentUser],
+    [patientId, state],
   );
 
   const goToStep = useCallback(
     async (stepId: string) => {
-      if (!extractionId || !state || stepId === state.current_step) return;
+      if (!patientId || !state || stepId === state.current_step) return;
 
       setStatus("saving");
       setError(null);
       try {
-        const updated = await gotoWorkflowStep(extractionId, stepId);
+        const updated = await gotoWorkflowStep(patientId, stepId);
         setState(updated);
         setStatus("ready");
       } catch (cause) {
@@ -140,7 +131,7 @@ export function useWorkflow(
         );
       }
     },
-    [extractionId, state],
+    [patientId, state],
   );
 
   const goBack = useCallback(async () => {
@@ -150,7 +141,7 @@ export function useWorkflow(
 
   return {
     state,
-    status: extractionId && status === "idle" ? "loading" : status,
+    status: patientId && status === "idle" ? "loading" : status,
     error,
     currentIndex: Math.min(currentIndex, STEP_COUNT - 1),
     isComplete,

@@ -1,5 +1,6 @@
-"""Machine à états du workflow anatomopathologique.
+"""Machine à états du compte rendu anatomopathologique d'un dossier patient.
 
+Un seul compte rendu par dossier (US-130), quel que soit le nombre de lames.
 Toute la logique métier vit ici : le routeur ne fait que traduire les
 exceptions en réponses HTTP. Les règles de transition sont appliquées
 côté serveur — le client ne peut pas les contourner.
@@ -13,13 +14,11 @@ from sqlalchemy.orm import Session
 import models
 
 from .constants import (
-    FIELD_TO_COLUMN,
     FIRST_STEP,
     LAST_STEP,
     REQUIRED_FIELDS,
     STEP_IDS,
     STEP_LABELS,
-    column_to_field,
     step_position,
 )
 from .schemas import StepStateSchema, WorkflowStateSchema
@@ -44,61 +43,15 @@ def _is_filled(value: Any) -> bool:
     return True
 
 
-def _legacy_data(extraction: models.Extraction, step: str) -> Dict[str, Any]:
-    """Reconstitue les données d'une étape depuis les colonnes historiques."""
-    data: Dict[str, Any] = {}
-    for column, field in column_to_field(step).items():
-        value = getattr(extraction, column, None)
-        if value is not None:
-            data[field] = value
-    return data
+def get_or_create_state(db: Session, patient: models.Patient) -> models.WorkflowState:
+    """Compte rendu du dossier, créé vide (4 étapes) au premier accès."""
+    if patient.workflow is not None:
+        return patient.workflow
 
-
-def get_or_create_state(
-    db: Session, extraction: models.Extraction
-) -> models.WorkflowState:
-    """Retourne l'état du workflow, en le reconstruisant au premier accès.
-
-    Reprise des extractions antérieures au moteur : les données sont relues
-    depuis les colonnes de `extractions`, et une étape est considérée validée
-    tant qu'elle porte au moins une valeur — en s'arrêtant à la première étape
-    vide. L'étape courante est donc la première non renseignée.
-    """
-    if extraction.workflow is not None:
-        return extraction.workflow
-
-    state = models.WorkflowState(extraction_id=extraction.id, current_step=FIRST_STEP)
-    db.add(state)
-
-    still_consecutive = True
-    validated_count = 0
-
+    state = models.WorkflowState(patient_id=patient.id, current_step=FIRST_STEP)
     for index, step in enumerate(STEP_IDS):
-        data = _legacy_data(extraction, step)
-        has_data = any(_is_filled(value) for value in data.values())
-        validated = still_consecutive and has_data
-
-        if validated:
-            validated_count += 1
-        else:
-            still_consecutive = False
-
-        state.steps.append(
-            models.WorkflowStepState(
-                step=step,
-                position=index + 1,
-                data=data,
-                validated_at=datetime.utcnow() if validated else None,
-                validated_by=extraction.owner if validated else None,
-            )
-        )
-
-    if validated_count >= len(STEP_IDS):
-        state.current_step = LAST_STEP
-        state.completed_at = datetime.utcnow()
-    else:
-        state.current_step = STEP_IDS[validated_count]
-
+        state.steps.append(models.WorkflowStepState(step=step, position=index + 1, data={}))
+    db.add(state)
     db.commit()
     db.refresh(state)
     return state
@@ -122,20 +75,6 @@ def max_reached_position(state: models.WorkflowState) -> int:
     return min(consecutive + 1, len(STEP_IDS))
 
 
-def _mirror_to_columns(
-    extraction: models.Extraction, step: str, data: Dict[str, Any]
-) -> None:
-    """Projette les champs connus sur les colonnes historiques.
-
-    Les consommateurs existants (viewer, carte patient, détails d'extraction)
-    continuent ainsi de fonctionner sans modification, pendant que `data`
-    conserve la saisie complète.
-    """
-    for field, (column, convert) in FIELD_TO_COLUMN[step].items():
-        if field in data:
-            setattr(extraction, column, convert(data[field]))
-
-
 def _missing_required(step: str, data: Dict[str, Any]) -> List[str]:
     return [
         field for field in REQUIRED_FIELDS[step] if not _is_filled(data.get(field))
@@ -144,23 +83,25 @@ def _missing_required(step: str, data: Dict[str, Any]) -> List[str]:
 
 def save_step(
     db: Session,
-    extraction: models.Extraction,
+    patient: models.Patient,
     step: str,
     data: Dict[str, Any],
-    validated_by: Optional[str],
+    validated_by: str,
     validate_step: bool,
 ) -> models.WorkflowState:
     """Enregistre une étape, éventuellement en la validant.
 
     Une étape ne peut être validée que si toutes celles qui la précèdent le
     sont : c'est le blocage de transition, appliqué côté serveur.
+    `validated_by` est le nom de l'utilisateur connecté, lu dans son jeton :
+    le navigateur ne choisit pas qui signe.
     """
     if step not in STEP_IDS:
         raise WorkflowError("unknown_step", "Étape inconnue : {}".format(step))
     if not isinstance(data, dict):
         raise WorkflowError("invalid_payload", "Le champ `data` doit être un objet.")
 
-    state = get_or_create_state(db, extraction)
+    state = get_or_create_state(db, patient)
     target = _step_state(state, step)
     position = step_position(step)
     reachable = max_reached_position(state)
@@ -186,7 +127,7 @@ def save_step(
 
     if validate_step:
         target.validated_at = datetime.utcnow()
-        target.validated_by = validated_by or extraction.owner
+        target.validated_by = validated_by
         # L'étape courante avance d'un seul cran : aucun saut possible.
         if position < len(STEP_IDS):
             state.current_step = STEP_IDS[position]
@@ -195,7 +136,6 @@ def save_step(
             state.current_step = LAST_STEP
             state.completed_at = datetime.utcnow()
 
-    _mirror_to_columns(extraction, step, data)
     state.updated_at = datetime.utcnow()
 
     db.commit()
@@ -204,13 +144,13 @@ def save_step(
 
 
 def goto_step(
-    db: Session, extraction: models.Extraction, step: str
+    db: Session, patient: models.Patient, step: str
 ) -> models.WorkflowState:
     """Repositionne l'étape courante sur une étape déjà accessible."""
     if step not in STEP_IDS:
         raise WorkflowError("unknown_step", "Étape inconnue : {}".format(step))
 
-    state = get_or_create_state(db, extraction)
+    state = get_or_create_state(db, patient)
     position = step_position(step)
     reachable = max_reached_position(state)
 
@@ -244,7 +184,7 @@ def to_schema(state: models.WorkflowState) -> WorkflowStateSchema:
     ]
 
     return WorkflowStateSchema(
-        extraction_id=state.extraction_id,
+        patient_id=state.patient_id,
         current_step=state.current_step,
         current_position=step_position(state.current_step),
         step_count=len(STEP_IDS),

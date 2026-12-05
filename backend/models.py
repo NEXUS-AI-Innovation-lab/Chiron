@@ -34,6 +34,14 @@ class Patient(Base):
     )
     extractions = relationship("Extraction", back_populates="patient", cascade="all, delete")
     radiology_studies = relationship("RadiologyStudy", back_populates="patient", cascade="all, delete")
+    # Un seul compte rendu par dossier, quel que soit le nombre de lames (US-130).
+    workflow = relationship(
+        "WorkflowState",
+        back_populates="patient",
+        uselist=False,
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
 
 class Practitioner(Base):
     """Praticien connu de l'application (US-127).
@@ -72,6 +80,14 @@ class Biopsy(Base):
     image_url = Column(String)
     status = Column(String)
     patient = relationship("Patient", back_populates="biopsies")
+    # Tracés dessinés sur la lame entière (US-130).
+    drawings = relationship(
+        "Drawing",
+        back_populates="biopsy",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="Drawing.id",
+    )
 
 class Extraction(Base):
     __tablename__ = "extractions"
@@ -111,17 +127,14 @@ class Extraction(Base):
 
     patient = relationship("Patient", back_populates="extractions")
     drawings = relationship("Drawing", back_populates="extraction", cascade="all, delete")
-    workflow = relationship(
-        "WorkflowState",
-        back_populates="extraction",
-        uselist=False,
-        cascade="all, delete-orphan",
-    )
 
 class Drawing(Base):
     __tablename__ = "drawings"
     id = Column(Integer, primary_key=True, index=True)
+    # Un tracé appartient soit à une extraction (historique), soit à une
+    # lame (US-130).
     extraction_id = Column(Integer, ForeignKey("extractions.id"))
+    biopsy_id = Column(Integer, ForeignKey("biopsies.id", ondelete="CASCADE"), index=True)
     
     type = Column(String)  # 'rect', 'circle', 'polygon', 'text'
     x = Column(Float)
@@ -133,23 +146,24 @@ class Drawing(Base):
     points = Column(JSON, nullable=True) 
 
     author = Column(String, nullable=True)
-    
+    # `sub` Supabase de l'auteur : seul lui peut modifier ou effacer le tracé.
+    author_id = Column(String, nullable=True)
+
     extraction = relationship("Extraction", back_populates="drawings")
+    biopsy = relationship("Biopsy", back_populates="drawings")
 
 class WorkflowState(Base):
-    """Avancement du workflow anatomopathologique d'une extraction.
+    """Avancement du compte rendu anatomopathologique d'un dossier patient.
 
-    Table dediee plutot que colonnes supplementaires sur `extractions` :
-    `create_all` sait creer une table absente, alors qu'il n'ajoute jamais
-    de colonne a une table existante. L'ajout se fait donc sans migration.
+    Un seul par dossier (US-130) : il couvre toutes les lames du patient.
     """
 
     __tablename__ = "workflow_states"
 
     id = Column(Integer, primary_key=True, index=True)
-    extraction_id = Column(
+    patient_id = Column(
         Integer,
-        ForeignKey("extractions.id", ondelete="CASCADE"),
+        ForeignKey("patients.id", ondelete="CASCADE"),
         unique=True,
         index=True,
         nullable=False,
@@ -165,7 +179,7 @@ class WorkflowState(Base):
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
     )
 
-    extraction = relationship("Extraction", back_populates="workflow")
+    patient = relationship("Patient", back_populates="workflow")
     steps = relationship(
         "WorkflowStepState",
         back_populates="workflow",
@@ -177,8 +191,7 @@ class WorkflowState(Base):
 class WorkflowStepState(Base):
     """Donnees saisies et validation d'une etape.
 
-    `data` accueille l'integralite du formulaire OLGA, y compris les champs
-    qui n'ont pas de colonne dediee sur `extractions` : plus aucune saisie
+    `data` accueille l'integralite du formulaire OLGA : plus aucune saisie
     n'est perdue si un formulaire evolue cote OLGA.
     """
 

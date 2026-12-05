@@ -1,6 +1,6 @@
 """Routes des lames de biopsie."""
 
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, UploadFile
 from sqlalchemy.orm import Session
@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 import database
 from routers.dependencies import require_user
 from schemas.biopsies import BiopsySchema, ImportProgressSchema
-from services import biopsies, import_progress, tile_cleanup
+from schemas.extractions import DrawingSchema
+from services import biopsies, drawings, import_progress, tile_cleanup
 from services.auth import CurrentUser
 from services.errors import NotFound
 
@@ -67,3 +68,24 @@ def delete_biopsy(
     if differes:
         taches.add_task(tile_cleanup.effacer_en_arriere_plan, differes)
     return rapport
+
+
+@router.get("/biopsies/{biopsy_id}/drawings")
+def list_drawings(
+    biopsy_id: int,
+    db: Session = Depends(database.get_db),
+    user: CurrentUser = Depends(require_user),
+):
+    """Tracés de la lame, tous auteurs confondus (`mine` : les miens)."""
+    return drawings.list_for_biopsy(db, biopsy_id, user)
+
+
+@router.put("/biopsies/{biopsy_id}/drawings")
+def save_my_drawings(
+    biopsy_id: int,
+    payload: List[DrawingSchema],
+    db: Session = Depends(database.get_db),
+    user: CurrentUser = Depends(require_user),
+):
+    """Remplace MES tracés sur la lame ; ceux des confrères ne bougent pas."""
+    return drawings.replace_mine(db, biopsy_id, payload, user)

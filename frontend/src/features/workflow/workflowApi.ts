@@ -19,7 +19,7 @@ export interface WorkflowStepState {
 }
 
 export interface WorkflowState {
-  extraction_id: number;
+  patient_id: number;
   current_step: string;
   current_position: number;
   step_count: number;
@@ -87,39 +87,34 @@ async function request(path: string, init?: RequestInit): Promise<WorkflowState>
   return payload as WorkflowState;
 }
 
-/** Avancement courant, reconstruit côté serveur au premier appel. */
-export function getWorkflow(extractionId: number): Promise<WorkflowState> {
-  return request(`/extractions/${extractionId}/workflow`);
+/** Compte rendu du dossier patient, créé vide au premier appel (US-130). */
+export function getWorkflow(patientId: number): Promise<WorkflowState> {
+  return request(`/patients/${patientId}/workflow`);
 }
 
 /**
- * Enregistre une étape.
+ * Enregistre une étape. Le serveur la signe du nom de l'utilisateur connecté.
  *
  * @param validateStep `false` conserve un brouillon sans franchir l'étape.
  */
 export function saveWorkflowStep(
-  extractionId: number,
+  patientId: number,
   step: string,
   data: Record<string, unknown>,
-  validatedBy: string | null,
   validateStep: boolean,
 ): Promise<WorkflowState> {
-  return request(`/extractions/${extractionId}/workflow/steps/${step}`, {
+  return request(`/patients/${patientId}/workflow/steps/${step}`, {
     method: "PUT",
-    body: JSON.stringify({
-      data,
-      validated_by: validatedBy,
-      validate_step: validateStep,
-    }),
+    body: JSON.stringify({ data, validate_step: validateStep }),
   });
 }
 
 /** Revient sur une étape déjà accessible. */
 export function gotoWorkflowStep(
-  extractionId: number,
+  patientId: number,
   step: string,
 ): Promise<WorkflowState> {
-  return request(`/extractions/${extractionId}/workflow/goto`, {
+  return request(`/patients/${patientId}/workflow/goto`, {
     method: "POST",
     body: JSON.stringify({ step }),
   });
