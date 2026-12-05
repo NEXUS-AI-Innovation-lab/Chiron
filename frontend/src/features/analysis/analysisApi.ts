@@ -55,6 +55,44 @@ export interface AnalysisResult {
   contours?: number[][] | null;
   /** Centres des noyaux, dans les analyses antérieures aux contours. */
   points?: [number, number][] | null;
+  /** Absente des analyses antérieures au modèle tumoral. */
+  tumeur?: TumorMap;
+}
+
+/** Zone suspecte : cases contiguës au-dessus du seuil de dépistage (US-090). */
+export interface TumorZone {
+  nom: string;
+  /** « a_verifier » : les modèles de l'ensemble divergent sur cette zone. */
+  statut: "suspecte" | "a_verifier";
+  cases: number;
+  proba_moy: number;
+  proba_max: number;
+  incertitude: number;
+  surface_mm2: number;
+  bbox: AnalysisRegion;
+  /** [colonne, ligne] des cases de la zone, sur la grille de la carte. */
+  cellules?: [number, number][];
+}
+
+/**
+ * Carte de chaleur du modèle tumoral (Phikon-v2 et tête entraînée) :
+ * une probabilité calibrée par case de tissu. Modèle de recherche, usage
+ * non clinique. `erreur` seul : le modèle n'a pas pu tourner.
+ */
+export interface TumorMap {
+  erreur: string | null;
+  modele?: string;
+  encodeur?: string;
+  pas_px?: number;
+  pas_um?: number;
+  /** La lame ne déclare pas sa taille de pixel : 0,5 µm supposé. */
+  mpp_suppose?: boolean;
+  origine?: { x: number; y: number };
+  seuils?: { depistage: number; alerte_forte?: number };
+  /** [colonne, ligne, probabilité, incertitude] */
+  cases?: [number, number, number, number][];
+  zones?: TumorZone[];
+  petites_zones?: number;
 }
 
 export interface AnalysisJob {
@@ -118,3 +156,32 @@ export function aiNucleiOutlines(result: AnalysisResult): number[][] | null {
   if (result.scope !== "zone") return null;
   return result.contours ?? result.points ?? null;
 }
+
+/** Vrai si l'analyse porte une carte tumorale affichable. */
+export const hasTumorMap = (result: AnalysisResult | null | undefined) =>
+  Boolean(result?.tumeur?.cases && result.tumeur.cases.length > 0);
+
+/**
+ * Couleur d'une probabilité, du violet sombre (faible) au jaune (forte),
+ * à la manière de la palette « inferno » du notebook.
+ */
+const INFERNO: [number, number, number][] = [
+  [0, 0, 4],
+  [87, 16, 110],
+  [188, 55, 84],
+  [249, 142, 9],
+  [252, 255, 164],
+];
+
+export function tumorColor(probability: number): string {
+  const t = Math.min(1, Math.max(0, probability)) * (INFERNO.length - 1);
+  const i = Math.min(INFERNO.length - 2, Math.floor(t));
+  const f = t - i;
+  const [r, g, b] = INFERNO[i].map((c, k) => Math.round(c + (INFERNO[i + 1][k] - c) * f));
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+/** Dégradé CSS de la légende, assorti à `tumorColor`. */
+export const TUMOR_GRADIENT = `linear-gradient(to right, ${INFERNO.map(
+  ([r, g, b], k) => `rgb(${r}, ${g}, ${b}) ${(k / (INFERNO.length - 1)) * 100}%`,
+).join(", ")})`;

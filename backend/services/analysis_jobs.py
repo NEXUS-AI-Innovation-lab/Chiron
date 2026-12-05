@@ -10,8 +10,10 @@ Déroulé : télécharger la lame, repérer le tissu sur une vignette, découper
 la zone (ou toute la lame) en tuiles de 1024 px, envoyer chaque tuile
 contenant du tissu à InstanSeg, et cumuler les noyaux détectés.
 
-Le résultat décrit des noyaux (nombre, densité, taille) : jamais une
-probabilité de cancer, qu'InstanSeg ne sait pas estimer.
+Le résultat décrit des noyaux (nombre, densité, taille), mesurés par
+InstanSeg. S'y ajoute la carte de chaleur du modèle tumoral (US-090) :
+une probabilité calibrée par case de tissu, issue d'un modèle de
+recherche, à usage non clinique.
 """
 
 import queue
@@ -28,6 +30,7 @@ import config
 import database
 import models
 from services import slide_processing
+from services.tumeur import CarteTumorale
 from services.auth import CurrentUser
 from services.biopsies import download_biopsy_source
 from services.errors import Conflict, Forbidden, InvalidInput, NotFound
@@ -247,13 +250,18 @@ def _run(job_id: int) -> None:
             image = slide_processing.ouvrir(source)
             grid, points, aires = [], [], []
             total = len(liste)
-            with httpx.Client(base_url=config.INSTANSEG_URL, timeout=300.0) as client:
+            with httpx.Client(base_url=config.INSTANSEG_URL, timeout=300.0) as client, httpx.Client(
+                base_url=config.TUMEUR_URL, timeout=600.0
+            ) as client_tumeur:
+                carte, indisponible = CarteTumorale.ouvrir(client_tumeur, (x, y), pixel_size)
                 for index, (tx, ty, tl, th) in enumerate(liste):
                     _progress(
                         db, job, 5 + int(94 * index / max(total, 1)),
                         f"Analyse des tuiles ({index + 1} sur {total})",
                     )
                     noyaux = _segment(client, slide_processing.tuile_png(image, tx, ty, tl, th), pixel_size)
+                    if carte is not None:
+                        carte.evaluer_tuile(image, tx, ty, tl, th, slide_processing.region_png_bordee)
                     grid.append({"x": tx, "y": ty, "w": tl, "h": th, "count": len(noyaux)})
                     aires.extend(aire for aire, _c in noyaux)
                     if len(points) <= MAX_POINTS:
@@ -264,6 +272,7 @@ def _run(job_id: int) -> None:
                         )
 
             job.result = _bilan(job.scope, (x, y, w, h), grid, points, aires, pixel_size, total)
+            job.result["tumeur"] = carte.bilan() if carte is not None else {"erreur": indisponible}
             job.status = TERMINEE
             job.percent = 100
             job.message = "Terminée"

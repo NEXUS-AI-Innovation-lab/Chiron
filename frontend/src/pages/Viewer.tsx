@@ -30,7 +30,15 @@ import { useOlgaForm } from "../features/workflow/useOlgaForm";
 import { useWorkflow } from "../features/workflow/useWorkflow";
 import { useAuth } from "../features/auth/authContext";
 import AnalysisCard from "../features/analysis/AnalysisCard";
-import { aiNucleiOutlines, isActive, type AnalysisScope } from "../features/analysis/analysisApi";
+import {
+  aiNucleiOutlines,
+  hasTumorMap,
+  isActive,
+  tumorColor,
+  TUMOR_GRADIENT,
+  type AnalysisRegion,
+  type AnalysisScope,
+} from "../features/analysis/analysisApi";
 import { useAnalysis } from "../features/analysis/useAnalysis";
 import ZonesCard, { type ExportedZone } from "../features/zones/ZonesCard";
 import { apiFetch } from "../services/http";
@@ -61,6 +69,9 @@ type SavedShape = Pick<Shape, "type" | "x" | "y" | "w" | "h" | "radius" | "text"
 type DrawingSave = "idle" | "saving" | "saved" | "error";
 
 /** Libellé d'une lame dans le sélecteur : nom, rang et date d'import. */
+/** Noyaux dessinés au plus à l'écran ; au-delà, la carte de densité. */
+const MAX_NUCLEI = 4000;
+
 const slideOption = (slide: Biopsy, index: number, count: number) => {
   const name = (slide.image_url.split("/").pop() ?? slide.image_url).replace(/\.dzi$/i, "");
   const date = slide.created_at
@@ -111,7 +122,9 @@ export default function Viewer() {
   // Panneau du compte rendu ouvert d'emblée (planche 05).
   const [showSidebar, setShowSidebar] = useState(true);
   // Résultat de l'analyse IA affiché sur la lame (carte de densité, noyaux).
-  const [showAiLayer, setShowAiLayer] = useState(true);
+  // Calque du résultat IA : mesures des noyaux, carte tumorale, ou rien.
+  const [aiLayer, setAiLayer] = useState<"mesure" | "tumeur" | "aucun">("tumeur");
+  const [tumorOpacity, setTumorOpacity] = useState(0.45);
   const [drawingSave, setDrawingSave] = useState<DrawingSave>("idle");
   // Mes tracés tels que le serveur les connaît, pour n'enregistrer qu'un changement.
   const savedMine = useRef<string | null>(null);
@@ -298,6 +311,9 @@ export default function Viewer() {
   const analysis = useAnalysis(patientId, biopsyId);
   const aiJob = analysis.job;
   const aiResult = aiJob?.status === "terminee" ? aiJob.result : null;
+  const tumorAvailable = hasTumorMap(aiResult);
+  // « Carte tumorale » choisie sur une analyse qui n'en a pas : on montre les mesures.
+  const shownLayer = aiLayer === "tumeur" && !tumorAvailable ? "mesure" : aiLayer;
 
   /** Lance l'analyse de la zone affichée ou de toute la lame. */
   const startAnalysis = (scope: AnalysisScope) => {
@@ -315,7 +331,7 @@ export default function Viewer() {
         height: Math.round(Math.min(shown.y + shown.height, size?.y ?? Infinity) - y),
       };
     }
-    setShowAiLayer(true);
+    setAiLayer("tumeur");
     void analysis.start(scope, region);
   };
 
@@ -793,13 +809,28 @@ export default function Viewer() {
    */
   const renderAiLayer = () => {
     const viewer = viewerRef.current;
-    if (!viewer || !aiResult || !showAiLayer) return null;
+    if (!viewer || !aiResult || shownLayer === "aucun") return null;
+    if (shownLayer === "tumeur") return renderTumorLayer();
     const toScreen = (x: number, y: number) =>
       viewer.viewport.imageToViewerElementCoordinates(new OpenSeadragon.Point(x, y));
     const max = Math.max(1, ...aiResult.grid.map((cell) => cell.count));
     const outlines = aiNucleiOutlines(aiResult);
 
-    const cells = outlines
+    // Seuls les noyaux visibles sont dessinés : une zone peut en compter
+    // des milliers, redessinés à chaque mouvement de la lame. Au-delà de
+    // MAX_NUCLEI à l'écran, la carte de densité les remplace : un dessin
+    // tronqué laisserait croire qu'une partie du tissu n'a pas de noyaux.
+    const bounds = viewer.viewport.viewportToImageRectangle(viewer.viewport.getBounds(true));
+    const visible = (outlines ?? []).filter(
+      (flat) =>
+        flat[0] >= bounds.x &&
+        flat[0] <= bounds.x + bounds.width &&
+        flat[1] >= bounds.y &&
+        flat[1] <= bounds.y + bounds.height,
+    );
+    const drawNuclei = outlines !== null && visible.length <= MAX_NUCLEI;
+
+    const cells = drawNuclei
       ? []
       : aiResult.grid.map((cell, index) => {
           const a = toScreen(cell.x, cell.y);
@@ -818,17 +849,7 @@ export default function Viewer() {
           );
         });
 
-    // Seuls les noyaux visibles sont dessinés : une zone peut en compter
-    // des milliers, redessinés à chaque mouvement de la lame.
-    const bounds = viewer.viewport.viewportToImageRectangle(viewer.viewport.getBounds(true));
-    const visible = (outlines ?? []).filter(
-      (flat) =>
-        flat[0] >= bounds.x &&
-        flat[0] <= bounds.x + bounds.width &&
-        flat[1] >= bounds.y &&
-        flat[1] <= bounds.y + bounds.height,
-    );
-    const nuclei = visible.slice(0, 5000).map((flat, index) => {
+    const nuclei = (drawNuclei ? visible : []).map((flat, index) => {
       if (flat.length < 6) {
         // Analyse antérieure aux contours : seul le centre est connu.
         const point = toScreen(flat[0], flat[1]);
@@ -863,6 +884,117 @@ export default function Viewer() {
       );
     });
     return [...cells, ...nuclei];
+  };
+
+  /**
+   * Carte tumorale (US-090) : chaque case de tissu prend la couleur de sa
+   * probabilité, et les zones suspectes sont encadrées avec leur nom.
+   */
+  const renderTumorLayer = () => {
+    const viewer = viewerRef.current;
+    const map = aiResult?.tumeur;
+    if (!viewer || !map?.cases || !map.origine || !map.pas_px) return null;
+    const { x: ox, y: oy } = map.origine;
+    const step = map.pas_px;
+    const toScreen = (x: number, y: number) =>
+      viewer.viewport.imageToViewerElementCoordinates(new OpenSeadragon.Point(x, y));
+    const bounds = viewer.viewport.viewportToImageRectangle(viewer.viewport.getBounds(true));
+
+    const cells = map.cases
+      .filter(([gx, gy]) => {
+        const x = ox + gx * step;
+        const y = oy + gy * step;
+        return (
+          x + step >= bounds.x &&
+          x <= bounds.x + bounds.width &&
+          y + step >= bounds.y &&
+          y <= bounds.y + bounds.height
+        );
+      })
+      .map(([gx, gy, probability]) => {
+        const a = toScreen(ox + gx * step, oy + gy * step);
+        const b = toScreen(ox + (gx + 1) * step, oy + (gy + 1) * step);
+        return (
+          <rect
+            key={`tumeur-${gx}-${gy}`}
+            x={a.x}
+            y={a.y}
+            // +0,5 px : pas de liseré entre deux cases voisines.
+            width={Math.max(0, b.x - a.x + 0.5)}
+            height={Math.max(0, b.y - a.y + 0.5)}
+            fill={tumorColor(probability)}
+            // Une case peu suspecte reste discrète : le tissu doit rester lisible.
+            fillOpacity={tumorOpacity * (0.2 + 0.8 * probability)}
+            style={{ pointerEvents: "none" }}
+          />
+        );
+      });
+
+    const zones = (map.zones ?? []).map((zone) => {
+      const check = zone.statut === "a_verifier";
+      const label = toScreen(zone.bbox.x, zone.bbox.y);
+      // Contour exact de la zone : chaque bord de case qui ne touche pas une
+      // autre case de la zone. Sans la liste des cases, son cadre.
+      let outline: string;
+      if (zone.cellules?.length) {
+        const inside = new Set(zone.cellules.map(([gx, gy]) => `${gx},${gy}`));
+        const edges: string[] = [];
+        const corner = (gx: number, gy: number) => {
+          const point = toScreen(ox + gx * step, oy + gy * step);
+          return `${point.x.toFixed(1)} ${point.y.toFixed(1)}`;
+        };
+        for (const [gx, gy] of zone.cellules) {
+          if (!inside.has(`${gx},${gy - 1}`)) edges.push(`M${corner(gx, gy)}L${corner(gx + 1, gy)}`);
+          if (!inside.has(`${gx},${gy + 1}`)) edges.push(`M${corner(gx, gy + 1)}L${corner(gx + 1, gy + 1)}`);
+          if (!inside.has(`${gx - 1},${gy}`)) edges.push(`M${corner(gx, gy)}L${corner(gx, gy + 1)}`);
+          if (!inside.has(`${gx + 1},${gy}`)) edges.push(`M${corner(gx + 1, gy)}L${corner(gx + 1, gy + 1)}`);
+        }
+        outline = edges.join("");
+      } else {
+        const b = toScreen(zone.bbox.x + zone.bbox.width, zone.bbox.y + zone.bbox.height);
+        outline = `M${label.x} ${label.y}H${b.x}V${b.y}H${label.x}Z`;
+      }
+      return (
+        <g key={`zone-suspecte-${zone.nom}`} style={{ pointerEvents: "none" }}>
+          <path
+            d={outline}
+            fill="none"
+            stroke="#22d3ee"
+            strokeWidth={2}
+            strokeLinecap="square"
+            strokeDasharray={check ? "6 4" : undefined}
+          />
+          <text
+            x={label.x + 4}
+            y={label.y - 6}
+            fill="#22d3ee"
+            fontSize={13}
+            fontWeight={700}
+            stroke="#0c1117"
+            strokeWidth={3}
+            paintOrder="stroke"
+          >
+            {`${zone.nom} · ${Math.round(zone.proba_moy * 100)} %${check ? " ?" : ""}`}
+          </text>
+        </g>
+      );
+    });
+    return [...cells, ...zones];
+  };
+
+  /** Recadre la lame sur une région (zone suspecte de l'analyse IA). */
+  const focusRegion = (region: AnalysisRegion) => {
+    const viewer = viewerRef.current;
+    if (!viewer) return;
+    const margin = Math.max(region.width, region.height) * 0.25;
+    viewer.viewport.fitBounds(
+      viewer.viewport.imageToViewportRectangle(
+        region.x - margin,
+        region.y - margin,
+        region.width + 2 * margin,
+        region.height + 2 * margin,
+      ),
+    );
   };
 
   const renderTextOverlays = () => {
@@ -1393,20 +1525,54 @@ export default function Viewer() {
               aria-label="Résultat de l'analyse IA sur la lame"
               className="wg-overlay-bar pointer-events-auto flex items-center gap-0.5 p-1"
             >
+              {tumorAvailable && (
+                <button
+                  onClick={() => setAiLayer("tumeur")}
+                  aria-pressed={shownLayer === "tumeur"}
+                  className={`wg-overlay-seg ${shownLayer === "tumeur" ? "wg-overlay-seg-on" : ""}`}
+                >
+                  Carte tumorale
+                </button>
+              )}
               <button
-                onClick={() => setShowAiLayer(true)}
-                aria-pressed={showAiLayer}
-                className={`wg-overlay-seg ${showAiLayer ? "wg-overlay-seg-on" : ""}`}
+                onClick={() => setAiLayer("mesure")}
+                aria-pressed={shownLayer === "mesure"}
+                className={`wg-overlay-seg ${shownLayer === "mesure" ? "wg-overlay-seg-on" : ""}`}
               >
                 {aiNucleiOutlines(aiResult) ? "Noyaux" : "Densité"}
               </button>
               <button
-                onClick={() => setShowAiLayer(false)}
-                aria-pressed={!showAiLayer}
-                className={`wg-overlay-seg ${!showAiLayer ? "wg-overlay-seg-on" : ""}`}
+                onClick={() => setAiLayer("aucun")}
+                aria-pressed={shownLayer === "aucun"}
+                className={`wg-overlay-seg ${shownLayer === "aucun" ? "wg-overlay-seg-on" : ""}`}
               >
                 Masquer
               </button>
+            </div>
+          )}
+          {shownLayer === "tumeur" && aiResult?.tumeur && (
+            <div className="wg-overlay-card pointer-events-auto w-[220px] px-3 py-2.5">
+              <p className="mb-1.5 text-[12px] font-semibold text-ink">Probabilité de tissu tumoral</p>
+              <div className="h-2 rounded-full" style={{ background: TUMOR_GRADIENT }} aria-hidden="true" />
+              <div className="mt-1 flex justify-between text-[11px] text-muted">
+                <span>0 %</span>
+                <span>50 %</span>
+                <span>100 %</span>
+              </div>
+              <label htmlFor="opacite-carte" className="mt-2 flex items-center justify-between text-[11px] text-muted">
+                Opacité <span>{Math.round(tumorOpacity * 100)} %</span>
+              </label>
+              <input
+                id="opacite-carte"
+                type="range"
+                min={0.1}
+                max={0.9}
+                step={0.05}
+                value={tumorOpacity}
+                onChange={(event) => setTumorOpacity(Number(event.target.value))}
+                className="w-full accent-[var(--wg-accent)]"
+              />
+              <p className="mt-1 text-[10px] leading-snug text-faint">Modèle de recherche, usage non clinique.</p>
             </div>
           )}
           {!showSidebar && (
@@ -1603,6 +1769,10 @@ export default function Viewer() {
               mine={Boolean(aiJob && profile && aiJob.created_by_id === profile.id)}
               onStart={startAnalysis}
               onCancel={() => void analysis.cancel()}
+              onFocusZone={(region) => {
+                setAiLayer("tumeur");
+                focusRegion(region);
+              }}
             />
 
             <ZonesCard

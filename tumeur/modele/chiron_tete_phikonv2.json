@@ -1,0 +1,45 @@
+{
+  "nom": "PCam + couleurs + multi-organes",
+  "sources_entrainement": [
+    "PCam",
+    "PCam augmenté (couleurs)",
+    "CRC-VAL-HE-7K (côlon)",
+    "PanNuke (19 organes)"
+  ],
+  "encodeur": "owkin/phikon-v2",
+  "taille_entree": 224,
+  "interpolation": "bicubic",
+  "image_mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "image_std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "tuile_um": 93.312,
+  "centre_um": 31.104,
+  "dim_entree": 1024,
+  "dim_cachee": 256,
+  "plancher_ecart": 0.01,
+  "borne_z": 6.0,
+  "temperature": 1.1619504690170288,
+  "seuils_calibres": {
+    "depistage": 0.5,
+    "alerte_forte": 0.7175100445747375
+  },
+  "taille_min_zone_cases": 4,
+  "incertitude_a_verifier": 0.3,
+  "part_contexte_min": 0.5,
+  "mesures_instanseg": [
+    "n_noyaux",
+    "aire_moy_um2",
+    "aire_cv",
+    "solidite",
+    "excentricite",
+    "intensite",
+    "densite_mm2"
+  ]
+}

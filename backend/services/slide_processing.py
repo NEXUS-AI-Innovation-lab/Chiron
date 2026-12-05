@@ -179,3 +179,25 @@ def tuile_png(image: "pyvips.Image", x: int, y: int, largeur: int, hauteur: int)
     if tuile.bands > 3:
         tuile = tuile.extract_band(0, n=3)
     return tuile.write_to_buffer(".png")
+
+
+def region_png_bordee(image: "pyvips.Image", x: int, y: int, largeur: int, hauteur: int) -> bytes:
+    """Une région PNG qui peut déborder de la lame : le débord est blanc.
+
+    Le modèle tumoral juge chaque case avec son contexte (93 µm) : au bord
+    de la lame, ce contexte sort de l'image et doit valoir du verre blanc.
+    """
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(image.width, x + largeur), min(image.height, y + hauteur)
+    if x1 <= x0 or y1 <= y0:
+        fond = pyvips.Image.black(largeur, hauteur, bands=3) + 255
+        return fond.cast("uchar").write_to_buffer(".png")
+    morceau = image.extract_area(x0, y0, x1 - x0, y1 - y0)
+    if morceau.hasalpha():
+        morceau = morceau.flatten(background=[255, 255, 255])
+    if morceau.bands > 3:
+        morceau = morceau.extract_band(0, n=3)
+    morceau = morceau.embed(
+        x0 - x, y0 - y, largeur, hauteur, extend="background", background=[255, 255, 255]
+    )
+    return morceau.cast("uchar").write_to_buffer(".png")

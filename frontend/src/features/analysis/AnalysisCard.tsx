@@ -3,13 +3,20 @@
  *
  * Deux périmètres : la zone affichée, ou toute la lame (le fond blanc est
  * ignoré). L'analyse tourne sur le serveur : la carte suit son avancement
- * et peut l'annuler. Le résultat est une mesure des noyaux, présentée sans
- * interprétation : InstanSeg ne sait pas dire si un tissu est cancéreux.
+ * et peut l'annuler. Le résultat réunit une mesure des noyaux (InstanSeg,
+ * sans interprétation) et la carte du modèle tumoral (US-090) : des zones
+ * suspectes et leur probabilité, issues d'un modèle de recherche.
  */
 
 import SmartToyIcon from "@mui/icons-material/SmartToy";
 
-import type { AnalysisJob, AnalysisResult, AnalysisScope } from "./analysisApi";
+import type {
+  AnalysisJob,
+  AnalysisRegion,
+  AnalysisResult,
+  AnalysisScope,
+  TumorMap,
+} from "./analysisApi";
 import { isActive } from "./analysisApi";
 
 interface AnalysisCardProps {
@@ -22,6 +29,8 @@ interface AnalysisCardProps {
   mine: boolean;
   onStart: (scope: AnalysisScope) => void;
   onCancel: () => void;
+  /** Recadre la lame sur une zone suspecte. */
+  onFocusZone: (region: AnalysisRegion) => void;
 }
 
 const STATUS_LABEL: Record<AnalysisJob["status"], string> = {
@@ -67,6 +76,65 @@ function Result({ result }: { result: AnalysisResult }) {
   );
 }
 
+const pct = (value: number) => `${Math.round(value * 100)} %`;
+
+/** Zones suspectes de la carte tumorale, de la plus marquée à la moins marquée. */
+function TumorZones({ map, onFocus }: { map: TumorMap; onFocus: (region: AnalysisRegion) => void }) {
+  if (!map.cases) {
+    return (
+      <p className="text-[12px] text-muted">
+        Carte tumorale indisponible : {map.erreur ?? "le modèle n'a pas tourné"}.
+      </p>
+    );
+  }
+  const zones = map.zones ?? [];
+  return (
+    <>
+      {zones.length === 0 ? (
+        <p className="text-[13px] text-muted">
+          Aucune zone au-dessus du seuil de {pct(map.seuils?.depistage ?? 0.5)} sur{" "}
+          {map.cases.length.toLocaleString("fr-FR")} cases de tissu.
+        </p>
+      ) : (
+        <ul className="space-y-1" aria-label="Zones suspectes">
+          {zones.map((zone) => (
+            <li key={zone.nom}>
+              <button
+                type="button"
+                onClick={() => onFocus(zone.bbox)}
+                className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-raised"
+                title="Recadrer la lame sur cette zone"
+              >
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[#22d3ee] text-[12px] font-bold text-ink">
+                  {zone.nom}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-semibold text-ink">
+                    {pct(zone.proba_moy)}
+                    {zone.statut === "a_verifier" && (
+                      <span className="ml-2 text-[12px] font-medium text-warn-text">à vérifier</span>
+                    )}
+                  </span>
+                  <span className="block text-[12px] text-muted">
+                    {zone.surface_mm2.toLocaleString("fr-FR")} mm² · max {pct(zone.proba_max)} · ±{" "}
+                    {pct(zone.incertitude)}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {map.erreur && <p className="wg-note wg-note-danger mt-2">{map.erreur}</p>}
+      {map.mpp_suppose && (
+        <p className="mt-2 text-[11px] text-muted">
+          La lame ne déclare pas sa résolution : 0,5 µm par pixel supposé.
+        </p>
+      )}
+    </>
+  );
+}
+
 export default function AnalysisCard({
   job,
   busy,
@@ -75,6 +143,7 @@ export default function AnalysisCard({
   mine,
   onStart,
   onCancel,
+  onFocusZone,
 }: AnalysisCardProps) {
   const running = isActive(job);
   const scopeLabel = job?.scope === "lame" ? "toute la lame" : "la zone affichée";
@@ -137,6 +206,12 @@ export default function AnalysisCard({
             Analyse de {scopeLabel} par {job.created_by ?? "un confrère"}.
           </p>
           <Result result={job.result} />
+          {job.result.tumeur && job.result.tiles_analysed > 0 && (
+            <div className="mt-4 border-t border-line pt-3">
+              <h4 className="mb-2 text-[13px] font-semibold text-ink">Zones suspectes</h4>
+              <TumorZones map={job.result.tumeur} onFocus={onFocusZone} />
+            </div>
+          )}
         </>
       )}
 
@@ -174,7 +249,8 @@ export default function AnalysisCard({
       )}
 
       <p className="mt-3 text-[11px] leading-snug text-faint">
-        Détection des noyaux par InstanSeg : une mesure, pas un diagnostic.
+        Noyaux détectés par InstanSeg ; zones suspectes estimées par un modèle de recherche
+        (Phikon-v2). Usage non clinique : une aide à la lecture, pas un diagnostic.
       </p>
     </section>
   );
