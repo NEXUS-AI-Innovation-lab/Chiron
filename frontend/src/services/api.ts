@@ -38,6 +38,8 @@ export interface Patient {
   family_history?: string;
   medical_history?: string;
   progress?: PatientProgress;
+  /** Dossier signalé urgent : en tête de la file (US-024). */
+  urgent?: boolean;
 }
 
 export interface PatientInput {
@@ -46,6 +48,7 @@ export interface PatientInput {
   birth_date?: string;
   family_history?: string;
   medical_history?: string;
+  urgent?: boolean;
 }
 
 export const createPatient = async (patient: PatientInput): Promise<Patient> => {
@@ -75,6 +78,12 @@ export const uploadMedicalImage = async (
 };
 
 // Fonction pour récupérer la liste des patients
+/** Modifie un dossier : seuls les champs envoyés changent. */
+export const updatePatient = async (id: number, changes: { urgent?: boolean }): Promise<Patient> => {
+  const response = await axios.patch<Patient>(`${API_URL}/patients/${id}`, changes);
+  return response.data;
+};
+
 export const getPatients = async (): Promise<Patient[]> => {
   try {
     const response = await axios.get(`${API_URL}/patients`);

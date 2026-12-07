@@ -36,6 +36,7 @@ class PatientSchema(BaseModel):
     medical_history: Optional[str] = None
     biopsies: List[BiopsySchema] = []
     radiology_studies: List[RadiologySchema] = []
+    urgent: bool = False
     progress: PatientProgress = PatientProgress()
 
 
@@ -47,3 +48,10 @@ class PatientCreate(BaseModel):
     birth_date: Optional[str] = None
     family_history: Optional[str] = None
     medical_history: Optional[str] = None
+    urgent: bool = False
+
+
+class PatientUpdate(BaseModel):
+    """Corps de `PATCH /patients/{id}` : seuls les champs envoyés changent."""
+
+    urgent: Optional[bool] = None

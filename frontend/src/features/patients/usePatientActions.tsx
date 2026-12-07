@@ -18,9 +18,10 @@ import BiotechOutlinedIcon from '@mui/icons-material/BiotechOutlined';
 import CropFreeIcon from '@mui/icons-material/CropFree';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
+import PriorityHighIcon from '@mui/icons-material/PriorityHigh';
 import axios from 'axios';
 
-import { deleteBiopsy, deletePatient, deleteRadiologyStudy, type Patient } from '../../services/api';
+import { deleteBiopsy, deletePatient, deleteRadiologyStudy, updatePatient, type Patient } from '../../services/api';
 import { apiFetch } from '../../services/http';
 import type { ActionItem } from '../../components/ui/ActionMenu';
 import { slideCount } from './patientStatus';
@@ -37,9 +38,11 @@ export interface PatientActionsOptions {
   onDeleted?: () => void;
   /** Ouvre l'import d'imagerie pour ce dossier. */
   onImport?: (patient: Patient) => void;
+  /** Le dossier a changé (urgence…) : la file remplace sa copie. */
+  onUpdated?: (patient: Patient) => void;
 }
 
-export function usePatientActions(patient: Patient, { onDeleted, onImport }: PatientActionsOptions) {
+export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpdated }: PatientActionsOptions) {
   const navigate = useNavigate();
 
   const [extractions, setExtractions] = useState<Extraction[]>([]);
@@ -234,6 +237,18 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport }: Pat
     );
   };
 
+  const basculerUrgence = async () => {
+    setErreur(null);
+    setBusy(true);
+    try {
+      onUpdated?.(await updatePatient(patient.id, { urgent: !patient.urgent }));
+    } catch (cause) {
+      setErreur(messageErreur(cause, "L'urgence n'a pas pu être enregistrée."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const slides = slideCount(patient);
   const study = patient.radiology_studies?.[0];
   const openRadiology = () =>
@@ -283,6 +298,13 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport }: Pat
       icon: <CloudUploadOutlinedIcon sx={{ fontSize: 18 }} />,
       onSelect: () => onImport?.(patient),
       disabled: !onImport,
+    },
+    {
+      label: patient.urgent ? "Retirer l'urgence" : 'Signaler urgent',
+      icon: <PriorityHighIcon sx={{ fontSize: 18 }} />,
+      onSelect: basculerUrgence,
+      disabled: busy || !onUpdated,
+      separated: true,
     },
     {
       label: 'Supprimer la lame',
