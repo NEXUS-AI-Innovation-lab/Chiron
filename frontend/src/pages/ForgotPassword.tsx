@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import { useAuth } from "../features/auth/authContext";
 import { authErrorMessage } from "../features/auth/authErrors";
+import { emailProblem } from "../features/auth/fieldChecks";
 import { AuthIcon } from "../features/auth/components/AuthIcon";
 import { AuthField } from "../features/auth/components/AuthField";
 import { AuthHeading, AuthLayout, AuthNotice } from "../features/auth/components/AuthLayout";
@@ -19,10 +20,14 @@ export default function ForgotPassword() {
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [tried, setTried] = useState(false);
+  const emailError = tried ? emailProblem(email) : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setTried(true);
+    if (emailProblem(email)) return;
     setSubmitting(true);
     try {
       await sendPasswordReset(email.trim());
@@ -66,12 +71,14 @@ export default function ForgotPassword() {
           autoComplete="email"
           required
           autoFocus
+          invalid={Boolean(emailError)}
+          hint={emailError ?? undefined}
         />
 
         <button
           type="submit"
           className="wg-auth-btn wg-auth-btn-primary"
-          disabled={submitting || !email.includes("@")}
+          disabled={submitting}
         >
           {submitting ? "Envoi…" : sent ? "Renvoyer le lien" : "Envoyer le lien"}
           {!submitting && <AuthIcon name="arrow-right" size={16} />}
