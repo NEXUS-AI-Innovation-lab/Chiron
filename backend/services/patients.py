@@ -12,6 +12,7 @@ from clients.object_storage import object_storage
 from schemas.patients import PatientCreate
 from services import tile_cleanup
 from services.errors import NotFound
+from workflow.constants import FIRST_STEP, STEP_IDS, step_position
 
 
 def safe_folder_name(value: str) -> str:
@@ -33,8 +34,30 @@ def get_patient(db: Session, patient_id: int) -> models.Patient:
     return patient
 
 
+def progress_of(patient: models.Patient) -> dict:
+    """Avancement du dossier : celui de son dossier d'analyse le plus avancé.
+
+    Uniquement ce que la base contient : une extraction sans état de workflow
+    est à sa première étape (l'état est créé à la première ouverture).
+    """
+    best_rank, best = 0, {"step": None, "completed": False}
+    for extraction in patient.extractions:
+        workflow = extraction.workflow
+        step = workflow.current_step if workflow and workflow.current_step in STEP_IDS else FIRST_STEP
+        completed = bool(workflow and workflow.completed_at)
+        rank = len(STEP_IDS) + 1 if completed else step_position(step)
+        if rank > best_rank:
+            best_rank, best = rank, {"step": step, "completed": completed}
+    return {**best, "analyses": len(patient.extractions)}
+
+
 def list_patients(db: Session) -> List[models.Patient]:
-    return db.query(models.Patient).all()
+    """Tous les dossiers, chacun avec son avancement (`progress`)."""
+    patients = db.query(models.Patient).all()
+    for patient in patients:
+        # Attribut calculé, lu par PatientSchema (from_attributes).
+        patient.progress = progress_of(patient)
+    return patients
 
 
 def create_patient(db: Session, payload: PatientCreate) -> models.Patient:

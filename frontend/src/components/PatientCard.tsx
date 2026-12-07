@@ -1,43 +1,23 @@
 import { useState, useEffect } from 'react';
-import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import VisibilityIcon from '@mui/icons-material/Visibility';
-import EditIcon from '@mui/icons-material/Edit';
-import DescriptionIcon from '@mui/icons-material/Description';
-import PersonIcon from '@mui/icons-material/Person';
-import DeleteIcon from '@mui/icons-material/Delete';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import CloseIcon from '@mui/icons-material/Close';
 import AddIcon from '@mui/icons-material/Add';
+import BiotechOutlinedIcon from '@mui/icons-material/BiotechOutlined';
+import CropFreeIcon from '@mui/icons-material/CropFree';
+import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
+import LinkOffIcon from '@mui/icons-material/LinkOff';
+import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import axios from 'axios';
 
-import { deleteBiopsy, deletePatient, deleteRadiologyStudy } from '../services/api';
+import { deleteBiopsy, deletePatient, deleteRadiologyStudy, type Patient } from '../services/api';
 import { apiFetch } from "../services/http";
-
-interface Biopsy {
-  id: number;
-  image_url: string;
-  status: string;
-  date?: string;
-}
-
-interface RadiologyStudy {
-  id: number;
-  orthanc_study_id: string;
-  modality: string;
-  description: string;
-}
-
-interface Patient {
-  id: number;
-  name: string;
-  age: number;
-  folder_id: string;
-  birth_date?: string;
-  biopsies: Biopsy[];
-  radiology_studies?: RadiologyStudy[];
-  motif?: string;
-}
+import Avatar from './ui/Avatar';
+import StepTrack from './ui/StepTrack';
+import ActionMenu, { type ActionItem } from './ui/ActionMenu';
+import { examCount, plural, slideCount, statusOf, toneText } from '../features/patients/patientStatus';
 
 interface Extraction {
   id: number;
@@ -47,15 +27,22 @@ interface Extraction {
   owner?: string;
 }
 
-/** Une ligne d'information du dossier : libellé à gauche, valeur à droite. */
-const Ligne = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="flex items-baseline justify-between gap-3 py-2">
-    <span className="shrink-0 text-[13px] text-muted">{label}</span>
-    <span className="truncate text-[13px] font-medium text-ink">{children}</span>
-  </div>
-);
+interface PatientCardProps {
+  patient: Patient;
+  onDeleted?: () => void;
+  /** Ouvre l'import d'imagerie pour ce dossier. */
+  onImport?: (patient: Patient) => void;
+}
 
-const PatientCard = ({ patient, onDeleted }: { patient: Patient; onDeleted?: () => void }) => {
+/**
+ * Dossier patient dans la file, en ligne (planche 02 « File de travail, vue
+ * cartes », story US-033).
+ *
+ * De gauche à droite : qui est le patient, ce que contient son dossier, où en
+ * est l'analyse (frise des 4 étapes), puis UNE action principale, celle qui
+ * fait avancer le dossier. Les autres actions sont dans le menu « … ».
+ */
+const PatientCard = ({ patient, onDeleted, onImport }: PatientCardProps) => {
   const navigate = useNavigate();
   const [extractions, setExtractions] = useState<Extraction[]>([]);
   const [showModal, setShowModal] = useState(false);
@@ -72,12 +59,6 @@ const PatientCard = ({ patient, onDeleted }: { patient: Patient; onDeleted?: () 
 
   const doctorName = localStorage.getItem("biopsie_user") || "Dr. Non assigné";
 
-  // Aucune donnée clinique n'est inventée : on n'affiche que ce que la base
-  // contient réellement, et « Non renseigné » sinon.
-  const motifConsultation = patient.motif || "Non renseigné";
-  const birthDate = patient.birth_date
-    ? new Date(patient.birth_date).toLocaleDateString("fr-FR")
-    : "Non renseignée";
 
   useEffect(() => {
     if (!patient.folder_id) return;
@@ -255,64 +236,129 @@ const PatientCard = ({ patient, onDeleted }: { patient: Patient; onDeleted?: () 
     );
   };
 
-  // Composition reelle du dossier. Uniquement des champs que le backend
-  // ecrit vraiment : presence d'une lame, d'un examen radiologique, et nombre
-  // de dossiers d'analyse ouverts. Rien n'est deduit ni invente.
-  const aUneImagerie =
-    (patient.biopsies?.length ?? 0) > 0 ||
-    (patient.radiology_studies?.length ?? 0) > 0;
+  const status = statusOf(patient);
+  const slides = slideCount(patient);
+  const exams = examCount(patient);
+  const study = patient.radiology_studies?.[0];
+  const openRadiology = () =>
+    study && navigate(`/radiology?patient=${patient.folder_id}&study=${study.orthanc_study_id}`);
 
   /**
-   * Liseré de lame, sur le bord gauche de la carte.
-   *
-   * Emprunté à l'objet du métier : sur une lame de verre, la bande dépolie
-   * porte la référence, et c'est elle qu'on lit en premier dans un rack. Ici
-   * elle encode la composition du dossier, lisible d'un coup d'oeil sur une
-   * grille de douze cartes :
-   *   vert   : au moins un dossier d'analyse est ouvert
-   *   gris   : de l'imagerie est rattachée, l'analyse n'a pas commencé
-   *   pâle   : dossier vide
-   *
-   * La couleur ne porte JAMAIS l'information seule : les boutons « Lame » et
-   * « Radiologie » ci-dessous sont désactivés quand la pièce est absente, et
-   * le bouton d'analyse annonce son nombre en toutes lettres.
+   * L'action principale dépend de ce qui fait avancer le dossier :
+   * importer une imagerie, démarrer l'analyse, la reprendre ou la relire.
    */
-  const liseré = hasExtractions
-    ? 'var(--wg-accent)'
-    : aUneImagerie
-      ? 'var(--wg-line-strong)'
-      : 'var(--wg-line)';
+  const primary = (() => {
+    if (patient.progress?.completed) {
+      return { label: 'Consulter', style: 'wg-btn-secondary', run: handleAnnotateClick };
+    }
+    if (hasExtractions) {
+      return { label: 'Reprendre', style: 'wg-btn-primary', run: handleAnnotateClick };
+    }
+    if (mainBiopsyUrl) {
+      return { label: 'Commencer', style: 'wg-btn-secondary', run: () => openViewer() };
+    }
+    if (study) {
+      return { label: "Ouvrir l'examen", style: 'wg-btn-secondary', run: openRadiology };
+    }
+    return { label: 'Importer', style: 'wg-btn-secondary', run: () => onImport?.(patient) };
+  })();
+
+  const menu: ActionItem[] = [
+    {
+      label: 'Ouvrir la lame',
+      icon: <BiotechOutlinedIcon sx={{ fontSize: 18 }} />,
+      onSelect: () => openViewer(),
+      disabled: !mainBiopsyUrl,
+    },
+    {
+      label: "Ouvrir l'examen radiologique",
+      icon: <CropFreeIcon sx={{ fontSize: 18 }} />,
+      onSelect: openRadiology,
+      disabled: !study,
+    },
+    {
+      label: `Dossiers d'analyse (${extractions.length})`,
+      icon: <DescriptionOutlinedIcon sx={{ fontSize: 18 }} />,
+      onSelect: () => setShowModal(true),
+      disabled: extractions.length === 0,
+    },
+    {
+      label: 'Importer une imagerie',
+      icon: <CloudUploadOutlinedIcon sx={{ fontSize: 18 }} />,
+      onSelect: () => onImport?.(patient),
+      disabled: !onImport,
+    },
+    {
+      label: 'Supprimer la lame',
+      icon: <DeleteOutlineIcon sx={{ fontSize: 18 }} />,
+      onSelect: supprimerLame,
+      disabled: slides === 0 || busy,
+      danger: true,
+      separated: true,
+    },
+    {
+      label: "Détacher l'examen",
+      icon: <LinkOffIcon sx={{ fontSize: 18 }} />,
+      onSelect: supprimerRadiologie,
+      disabled: !study || busy,
+      danger: true,
+    },
+    {
+      label: 'Supprimer le dossier',
+      icon: <DeleteOutlineIcon sx={{ fontSize: 18 }} />,
+      onSelect: supprimerDossier,
+      disabled: deleting,
+      danger: true,
+    },
+  ];
 
   return (
-    <div
-      className="wg-card flex flex-col border-l-[3px] p-5 pl-[17px]"
-      style={{ borderLeftColor: liseré }}
-    >
-      {/* ---------- En-tête : identité du patient ---------- */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-raised text-muted"
-          >
-            <PersonIcon fontSize="small" />
-          </span>
+    <article className="wg-card px-6 py-5" aria-label={`Dossier de ${patient.name}`}>
+      <div className="grid items-center gap-x-6 gap-y-4 lg:grid-cols-[minmax(240px,1.3fr)_140px_minmax(380px,2fr)_auto]">
+        {/* ---------- Identité ---------- */}
+        <div className="flex min-w-0 items-center gap-4">
+          <Avatar name={patient.name} size={48} />
           <div className="min-w-0">
-            <h3 className="truncate text-[15px] font-semibold text-ink">{patient.name}</h3>
-            <span className="wg-chip wg-id mt-1">{patient.folder_id}</span>
+            <h3 className="wg-h3 truncate">{patient.name}</h3>
+            <p className="truncate text-[13px] text-muted">
+              <span className="wg-id">{patient.folder_id}</span> · {patient.age} ans
+            </p>
+            <p className={`truncate text-[13px] font-semibold ${toneText[status.tone]}`}>{status.label}</p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={supprimerDossier}
-          disabled={deleting}
-          title={`Supprimer le dossier de ${patient.name}`}
-          aria-label={`Supprimer le dossier de ${patient.name}`}
-          className="wg-btn wg-btn-danger-quiet wg-btn-icon wg-btn-sm"
-        >
-          <DeleteOutlineIcon fontSize="small" />
-        </button>
+        {/* ---------- Composition du dossier ---------- */}
+        <div className="space-y-1 text-[13px] text-ink">
+          {slides === 0 && exams === 0 ? (
+            <p className="flex items-center gap-2 text-faint">
+              <ImageOutlinedIcon sx={{ fontSize: 16 }} /> Aucune imagerie
+            </p>
+          ) : (
+            <>
+              {slides > 0 && (
+                <p className="flex items-center gap-2">
+                  <BiotechOutlinedIcon sx={{ fontSize: 16 }} className="text-muted" /> {plural(slides, 'lame')}
+                </p>
+              )}
+              {exams > 0 && (
+                <p className="flex items-center gap-2">
+                  <CropFreeIcon sx={{ fontSize: 16 }} className="text-muted" /> {plural(exams, 'radio')}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* ---------- Avancement ---------- */}
+        <StepTrack states={status.steps} />
+
+        {/* ---------- Action ---------- */}
+        <div className="flex items-center justify-end gap-2">
+          <button type="button" onClick={primary.run} className={`wg-btn wg-btn-lg ${primary.style}`}>
+            {primary.label} <ArrowForwardIcon sx={{ fontSize: 18 }} />
+          </button>
+          <ActionMenu items={menu} label={`Autres actions pour ${patient.name}`} />
+        </div>
       </div>
 
       {erreur && (
@@ -327,76 +373,6 @@ const PatientCard = ({ patient, onDeleted }: { patient: Patient; onDeleted?: () 
             ✕
           </button>
         </div>
-      )}
-
-      {/* ---------- Informations cliniques ----------
-          Aucune donnée n'est inventée : « Non renseigné » quand la base est
-          vide, plutôt qu'une valeur plausible mais fausse. */}
-      <div className="mt-4 divide-y divide-line border-y border-line">
-        <Ligne label="Motif">
-          <span title={motifConsultation}>{motifConsultation}</span>
-        </Ligne>
-        <Ligne label="Naissance">{birthDate}</Ligne>
-        <Ligne label="Âge">{patient.age} ans</Ligne>
-      </div>
-
-      {/* ---------- Imagerie rattachée ---------- */}
-      <div className="mt-4 space-y-2">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => mainBiopsyUrl && openViewer()}
-            disabled={!mainBiopsyUrl}
-            title={mainBiopsyUrl ? 'Ouvrir la lame numérisée' : 'Aucune lame importée'}
-            className="wg-btn wg-btn-secondary wg-btn-sm flex-1"
-          >
-            <VisibilityIcon fontSize="small" /> Lame
-          </button>
-          {patient.biopsies && patient.biopsies.length > 0 && (
-            <button
-              type="button"
-              onClick={supprimerLame}
-              disabled={busy}
-              title="Supprimer la lame de ce dossier"
-              aria-label="Supprimer la lame"
-              className="wg-btn wg-btn-danger-quiet wg-btn-icon wg-btn-sm"
-            >
-              <DeleteOutlineIcon fontSize="small" />
-            </button>
-          )}
-        </div>
-
-        {patient.radiology_studies && patient.radiology_studies.length > 0 && (
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => navigate(`/radiology?patient=${patient.folder_id}&study=${patient.radiology_studies![0].orthanc_study_id}`)}
-              title="Ouvrir l'examen radiologique"
-              className="wg-btn wg-btn-secondary wg-btn-sm flex-1"
-            >
-              <VisibilityIcon fontSize="small" /> Radiologie
-            </button>
-            <button
-              type="button"
-              onClick={supprimerRadiologie}
-              disabled={busy}
-              title="Détacher cet examen du dossier"
-              aria-label="Détacher l'examen radiologique"
-              className="wg-btn wg-btn-danger-quiet wg-btn-icon wg-btn-sm"
-            >
-              <DeleteOutlineIcon fontSize="small" />
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* ---------- Action principale ---------- */}
-      {hasExtractions && (
-        <button
-          onClick={handleAnnotateClick}
-          className="wg-btn wg-btn-primary mt-4 w-full"
-          title="Ouvrir un dossier d'analyse de ce patient"
-        >
-          <EditIcon fontSize="small" /> Dossiers d'analyse ({extractions.length})
-        </button>
       )}
 
       {/* ---------- Modale : choix du dossier d'analyse ---------- */}
@@ -419,11 +395,11 @@ const PatientCard = ({ patient, onDeleted }: { patient: Patient; onDeleted?: () 
               </button>
             </div>
 
-            <ul className="max-h-72 overflow-y-auto p-3">
+            <ul className="max-h-72 overflow-y-auto px-6 py-3">
               {extractions.map((file) => (
                 <li
                   key={file.id}
-                  className="mb-2 flex items-center gap-2 rounded-lg border border-line p-2 last:mb-0 hover:border-line-strong"
+                  className="mb-2 flex items-center gap-2 rounded-2xl border border-line p-2.5 last:mb-0 hover:border-line-strong"
                 >
                   <button
                     type="button"
@@ -431,8 +407,8 @@ const PatientCard = ({ patient, onDeleted }: { patient: Patient; onDeleted?: () 
                     className="flex min-w-0 flex-1 items-center gap-3 text-left"
                     title="Ouvrir ce dossier d'analyse"
                   >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-raised text-muted">
-                      <DescriptionIcon fontSize="small" />
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-raised text-muted">
+                      <DescriptionOutlinedIcon fontSize="small" />
                     </span>
                     <span className="min-w-0">
                       <span className="block truncate text-[13px] font-medium text-ink">
@@ -454,7 +430,7 @@ const PatientCard = ({ patient, onDeleted }: { patient: Patient; onDeleted?: () 
                       title="Supprimer mon dossier d'analyse"
                       aria-label="Supprimer mon dossier d'analyse"
                     >
-                      <DeleteIcon fontSize="small" />
+                      <DeleteOutlineIcon fontSize="small" />
                     </button>
                   )}
                 </li>
@@ -512,7 +488,7 @@ const PatientCard = ({ patient, onDeleted }: { patient: Patient; onDeleted?: () 
           </div>
         </div>
       )}
-    </div>
+    </article>
   );
 };
 

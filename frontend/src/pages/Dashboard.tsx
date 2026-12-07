@@ -5,6 +5,7 @@ import AddPatientModal from '../components/AddPatientModal';
 import UploadMedicalImage from '../components/UploadMedicalImage';
 import AppShell from '../components/AppShell';
 import { useTheme } from '../features/theme/themeContext';
+import { useAuth } from '../features/auth/authContext';
 
 // Icônes
 import PersonIcon from '@mui/icons-material/Person';
@@ -55,9 +56,11 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showAddPatient, setShowAddPatient] = useState(false);
-  const [showUpload, setShowUpload] = useState(false);
+  // `true` : import sans dossier choisi ; un nombre : import pour ce dossier.
+  const [uploadFor, setUploadFor] = useState<number | true | null>(null);
+  const { profile } = useAuth();
 
-  const username = localStorage.getItem("biopsie_user") || "Invité";
+  const username = profile?.displayName ?? '';
 
   const fetchPatients = async () => {
       setLoading(true);
@@ -79,7 +82,7 @@ export default function Dashboard() {
 
   useEffect(() => {
     fetchPatients();
-  }, [username]);
+  }, []);
 
   // --- STATS ---
   const { stats, pieData, activityData, hasActivity } = useMemo(() => {
@@ -159,29 +162,55 @@ export default function Dashboard() {
     setShowAddPatient(false);
   };
 
-  return (
-    <AppShell
-      title="Dossiers patients"
+  // Dossiers qui attendent encore une action : tous ceux dont le diagnostic
+  // n'est pas validé.
+  const pending = patients.filter((patient) => !patient.progress?.completed).length;
+  const today = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+    .format(new Date())
+    .replace(/^./, (first) => first.toUpperCase());
 
-      actions={
-        <>
-          <button
-            onClick={() => setShowUpload(true)}
-            className="wg-btn wg-btn-secondary"
-            title="Importer une lame ou un examen radiologique"
-          >
-            <CloudUploadIcon fontSize="small" /> Importer une imagerie
-          </button>
-          <button
-            onClick={() => setShowAddPatient(true)}
-            className="wg-btn wg-btn-primary"
-            title="Créer un dossier patient"
-          >
-            <AddIcon fontSize="small" /> Nouveau patient
-          </button>
-        </>
-      }
-    >
+  return (
+    <AppShell>
+      {/* ---------- Bandeau d'accueil (planche 02) ----------
+          Pleine largeur : il sort du conteneur centré de AppShell. */}
+      <section className="-mx-4 -mt-6 mb-8 bg-hero text-hero-ink md:-mx-10">
+        <div className="mx-auto max-w-[1440px] px-4 pb-10 pt-10 md:px-10">
+          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+            <div>
+              <h1 className="text-[32px] font-extrabold leading-tight tracking-[-0.02em]">
+                Bonjour {username}
+              </h1>
+              <p className="mt-1 text-[15px] text-hero-muted">
+                {loading
+                  ? 'Chargement de votre file…'
+                  : pending === 0
+                    ? 'Aucun dossier n’attend d’action de votre part.'
+                    : `${pending} dossier${pending > 1 ? 's attendent' : ' attend'} une action de votre part.`}
+              </p>
+            </div>
+            <p className="text-[15px] font-semibold text-hero-muted">{today}</p>
+          </div>
+        </div>
+      </section>
+
+      {/* ---------- Barre d'actions ---------- */}
+      <div className="mb-5 flex flex-wrap items-center justify-end gap-3">
+        <button
+          onClick={() => setUploadFor(true)}
+          className="wg-btn wg-btn-outline wg-btn-lg"
+          title="Importer une lame ou un examen radiologique"
+        >
+          <CloudUploadIcon fontSize="small" /> Importer une imagerie
+        </button>
+        <button
+          onClick={() => setShowAddPatient(true)}
+          className="wg-btn wg-btn-primary wg-btn-lg"
+          title="Créer un dossier patient"
+        >
+          <AddIcon fontSize="small" /> Nouveau patient
+        </button>
+      </div>
+
       {loading ? (
         <p className="py-16 text-center text-sm text-muted">Chargement des dossiers…</p>
       ) : error ? (
@@ -193,18 +222,11 @@ export default function Dashboard() {
         </div>
       ) : (
         <>
-          {/* ---------- Liste des dossiers ---------- */}
-          <div className="mb-4 flex items-baseline gap-3">
-            <h2 className="wg-h2">File d'attente</h2>
-            <span className="text-[13px] text-muted">
-              {patients.length} dossier{patients.length > 1 ? 's' : ''}
-            </span>
-          </div>
-
+          {/* ---------- File de travail ---------- */}
           {patients.length === 0 ? (
             <div className="wg-card p-12 text-center">
               <p className="mb-1 text-sm font-medium text-ink">Aucun dossier pour le moment</p>
-              <p className="mb-5 text-[13px] text-muted">
+              <p className="mx-auto mb-5 text-[13px] text-muted">
                 Créez un dossier patient, puis importez sa lame ou son examen radiologique.
               </p>
               <button onClick={() => setShowAddPatient(true)} className="wg-btn wg-btn-primary">
@@ -212,9 +234,14 @@ export default function Dashboard() {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <div className="space-y-3">
               {patients.map((patient) => (
-                <PatientCard key={patient.id} patient={patient} onDeleted={fetchPatients} />
+                <PatientCard
+                  key={patient.id}
+                  patient={patient}
+                  onDeleted={fetchPatients}
+                  onImport={(target) => setUploadFor(target.id)}
+                />
               ))}
             </div>
           )}
@@ -302,10 +329,11 @@ export default function Dashboard() {
       {showAddPatient && (
         <AddPatientModal onClose={() => setShowAddPatient(false)} onCreated={handlePatientCreated} />
       )}
-      {showUpload && (
+      {uploadFor !== null && (
         <UploadMedicalImage
           patients={patients}
-          onClose={() => setShowUpload(false)}
+          initialPatientId={uploadFor === true ? undefined : uploadFor}
+          onClose={() => setUploadFor(null)}
           onUploaded={fetchPatients}
         />
       )}

@@ -7,6 +7,8 @@ import { uploadMedicalImage, type Patient } from '../services/api';
 
 interface UploadMedicalImageProps {
   patients: Patient[];
+  /** Dossier présélectionné (import lancé depuis la ligne d'un patient). */
+  initialPatientId?: number;
   onClose: () => void;
   onUploaded: () => void;
 }
@@ -56,8 +58,8 @@ const TypeTab = ({
  * le fichier, et les extensions autorisées sont affichées en clair : c'est ce
  * qui évite un rejet incompréhensible après plusieurs minutes d'envoi.
  */
-export default function UploadMedicalImage({ patients, onClose, onUploaded }: UploadMedicalImageProps) {
-  const [patientId, setPatientId] = useState('');
+export default function UploadMedicalImage({ patients, initialPatientId, onClose, onUploaded }: UploadMedicalImageProps) {
+  const [patientId, setPatientId] = useState(initialPatientId ? String(initialPatientId) : '');
   const [type, setType] = useState<ImageType>('biopsy');
   const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState(0);
