@@ -2,7 +2,8 @@
 
 <!-- Une ou deux phrases. -->
 
-Ferme #<numéro de l'issue>
+<!-- Mot-clé anglais obligatoire : GitHub ne reconnaît pas « Ferme ». -->
+Closes #<numéro de l'issue>
 
 ## Definition of Done
 

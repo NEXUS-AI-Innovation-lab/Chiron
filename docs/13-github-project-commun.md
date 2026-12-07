@@ -330,7 +330,8 @@ Créez `.github/pull_request_template.md` dans les deux dépôts. GitHub pré-re
 
 <!-- Une ou deux phrases. -->
 
-Ferme #<numéro de l'issue>
+<!-- Mot-clé anglais obligatoire : GitHub ne reconnaît pas « Ferme ». -->
+Closes #<numéro de l'issue>
 
 ## Definition of Done
 
@@ -342,7 +343,9 @@ Ferme #<numéro de l'issue>
 - [ ] Captures ou courte vidéo jointes si l'interface change
 ```
 
-Le mot-clé `Ferme #12` (ou `Closes #12`) ferme l'issue à la fusion. Avec le workflow « Item closed », la carte passe alors seule en *Termine*.
+Le mot-clé `Closes #12` ferme l'issue à la fusion. Avec le workflow « Item closed », la carte passe alors seule en *Termine*.
+
+GitHub ne reconnaît que les mots-clés anglais : `close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves`, `resolved`. `Ferme #12` ne fait qu'un lien, sans fermer l'issue. Le mot-clé n'agit que pour une pull request qui vise la branche par défaut (`main`) : dans une pile de PR, il prend effet quand la PR passe sur `main`.
 
 ---
 
