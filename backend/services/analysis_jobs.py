@@ -43,7 +43,7 @@ ACTIFS = (EN_ATTENTE, EN_COURS)
 
 SCOPES = ("zone", "lame")
 
-# Au-delà, les centres des noyaux ne sont plus renvoyés (seule la carte de
+# Au-delà, les contours des noyaux ne sont plus renvoyés (seule la carte de
 # densité l'est) : le navigateur ne saurait pas les afficher.
 MAX_POINTS = 20000
 
@@ -197,8 +197,10 @@ def _progress(db: Session, job: models.AnalysisJob, percent: int, message: str) 
 
 
 def _segment(client: httpx.Client, png: bytes, pixel_size: Optional[float]) -> list:
-    """Noyaux d'une tuile : [(centre x, centre y, aire en px)], repère de la tuile."""
-    params = {"model": "brightfield_nuclei", "target": "nuclei"}
+    """Noyaux d'une tuile : [(aire en px, contour [x0, y0, x1, y1…])], repère de la tuile."""
+    # labels=false : la matrice d'étiquettes (une valeur par pixel) pèse
+    # plusieurs Mo par tuile et ne sert à rien ici.
+    params = {"model": "brightfield_nuclei", "target": "nuclei", "contours": "true", "labels": "false"}
     if pixel_size is not None:
         params["pixel_size"] = pixel_size
     response = client.post(
@@ -206,7 +208,7 @@ def _segment(client: httpx.Client, png: bytes, pixel_size: Optional[float]) -> l
     )
     response.raise_for_status()
     return [
-        (inst["centroid_x"], inst["centroid_y"], inst["area_px"])
+        (inst["area_px"], inst.get("contour") or [inst["centroid_x"], inst["centroid_y"]])
         for inst in response.json().get("instances", [])
     ]
 
@@ -253,9 +255,13 @@ def _run(job_id: int) -> None:
                     )
                     noyaux = _segment(client, slide_processing.tuile_png(image, tx, ty, tl, th), pixel_size)
                     grid.append({"x": tx, "y": ty, "w": tl, "h": th, "count": len(noyaux)})
-                    aires.extend(aire for _cx, _cy, aire in noyaux)
+                    aires.extend(aire for aire, _c in noyaux)
                     if len(points) <= MAX_POINTS:
-                        points.extend([round(tx + cx), round(ty + cy)] for cx, cy, _a in noyaux)
+                        # Contours ramenés dans le repère de la lame.
+                        points.extend(
+                            [round(v + (tx if i % 2 == 0 else ty)) for i, v in enumerate(contour)]
+                            for _a, contour in noyaux
+                        )
 
             job.result = _bilan(job.scope, (x, y, w, h), grid, points, aires, pixel_size, total)
             job.status = TERMINEE
@@ -291,8 +297,8 @@ def _bilan(scope, region, grid, points, aires, pixel_size, total) -> dict:
         "density_per_mpx": round(noyaux / surface_px * 1e6) if surface_px else 0,
         "mean_area_px": round(float(np.mean(aires)), 1) if aires else None,
         "grid": grid,
-        # Les centres ne sont gardés que s'ils restent affichables.
-        "points": points if len(points) <= MAX_POINTS else None,
+        # Contour de chaque noyau [x0, y0, x1, y1…], gardés s'ils restent affichables.
+        "contours": points if len(points) <= MAX_POINTS else None,
     }
     if pixel_size:
         surface_mm2 = surface_px * (pixel_size / 1000.0) ** 2
