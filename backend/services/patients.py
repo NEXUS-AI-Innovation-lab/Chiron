@@ -11,7 +11,7 @@ import models
 from clients.object_storage import object_storage
 from schemas.patients import PatientCreate, PatientUpdate
 from services import tile_cleanup
-from services.errors import NotFound
+from services.errors import InvalidInput, NotFound
 from workflow.constants import FIRST_STEP, STEP_IDS, step_position
 
 
@@ -79,11 +79,19 @@ def create_patient(db: Session, payload: PatientCreate) -> models.Patient:
 
 
 def update_patient(db: Session, patient_id: int, payload: PatientUpdate) -> models.Patient:
-    """Modifie les champs envoyés (aujourd'hui : le signalement urgent)."""
+    """Modifie les champs envoyés : urgence (US-024), relecteur (US-127).
+
+    `reviewer_id` à `null` retire le relecteur ; `urgent` à `null` est ignoré.
+    """
     patient = get_patient(db, patient_id)
-    changes = payload.model_dump(exclude_unset=True, exclude_none=True)
-    for field, value in changes.items():
-        setattr(patient, field, value)
+    changes = payload.model_dump(exclude_unset=True)
+    if changes.get("urgent") is not None:
+        patient.urgent = changes["urgent"]
+    if "reviewer_id" in changes:
+        reviewer_id = changes["reviewer_id"]
+        if reviewer_id is not None and db.get(models.Practitioner, reviewer_id) is None:
+            raise InvalidInput("Ce praticien est inconnu : il doit s'être connecté au moins une fois.")
+        patient.reviewer_id = reviewer_id
     db.commit()
     db.refresh(patient)
     patient.progress = progress_of(patient)

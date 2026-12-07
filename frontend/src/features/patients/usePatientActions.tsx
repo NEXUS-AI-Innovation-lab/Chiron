@@ -19,11 +19,13 @@ import CropFreeIcon from '@mui/icons-material/CropFree';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import PriorityHighIcon from '@mui/icons-material/PriorityHigh';
+import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import axios from 'axios';
 
 import { deleteBiopsy, deletePatient, deleteRadiologyStudy, updatePatient, type Patient } from '../../services/api';
 import { apiFetch } from '../../services/http';
 import type { ActionItem } from '../../components/ui/ActionMenu';
+import ReviewerDialog from '../../components/ReviewerDialog';
 import { slideCount } from './patientStatus';
 
 interface Extraction {
@@ -50,6 +52,7 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
   const [hasExtractions, setHasExtractions] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [showReviewer, setShowReviewer] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<{
     titre: string;
@@ -249,6 +252,17 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
     }
   };
 
+  const enregistrerRelecteur = async (reviewerId: string | null) => {
+    setErreur(null);
+    try {
+      onUpdated?.(await updatePatient(patient.id, { reviewer_id: reviewerId }));
+      setShowReviewer(false);
+    } catch (cause) {
+      setShowReviewer(false);
+      setErreur(messageErreur(cause, "Le relecteur n'a pas pu être enregistré."));
+    }
+  };
+
   const slides = slideCount(patient);
   const study = patient.radiology_studies?.[0];
   const openRadiology = () =>
@@ -300,11 +314,17 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
       disabled: !onImport,
     },
     {
+      label: patient.reviewer ? 'Changer de relecteur' : 'Assigner un relecteur',
+      icon: <PersonOutlineIcon sx={{ fontSize: 18 }} />,
+      onSelect: () => setShowReviewer(true),
+      disabled: !onUpdated,
+      separated: true,
+    },
+    {
       label: patient.urgent ? "Retirer l'urgence" : 'Signaler urgent',
       icon: <PriorityHighIcon sx={{ fontSize: 18 }} />,
       onSelect: basculerUrgence,
       disabled: busy || !onUpdated,
-      separated: true,
     },
     {
       label: 'Supprimer la lame',
@@ -333,6 +353,10 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
 
   const dialogs = (
     <>
+      {showReviewer && (
+        <ReviewerDialog patient={patient} onClose={() => setShowReviewer(false)} onSave={enregistrerRelecteur} />
+      )}
+
       {/* ---------- Modale : choix du dossier d'analyse ---------- */}
       {showModal && (
         <div className="wg-modal-backdrop" role="dialog" aria-modal="true">

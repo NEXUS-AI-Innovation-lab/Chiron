@@ -27,6 +27,13 @@ export interface PatientProgress {
   analyses: number;
 }
 
+/** Praticien à qui confier la relecture d'un dossier (US-127). */
+export interface Practitioner {
+  id: string;
+  display_name: string;
+  profession?: string | null;
+}
+
 export interface Patient {
   id: number;
   name: string;
@@ -40,6 +47,8 @@ export interface Patient {
   progress?: PatientProgress;
   /** Dossier signalé urgent : en tête de la file (US-024). */
   urgent?: boolean;
+  /** Relecteur du dossier ; `null` : non assigné (US-127). */
+  reviewer?: Practitioner | null;
 }
 
 export interface PatientInput {
@@ -79,8 +88,16 @@ export const uploadMedicalImage = async (
 
 // Fonction pour récupérer la liste des patients
 /** Modifie un dossier : seuls les champs envoyés changent. */
-export const updatePatient = async (id: number, changes: { urgent?: boolean }): Promise<Patient> => {
+export const updatePatient = async (
+  id: number,
+  changes: { urgent?: boolean; reviewer_id?: string | null },
+): Promise<Patient> => {
   const response = await axios.patch<Patient>(`${API_URL}/patients/${id}`, changes);
+  return response.data;
+};
+
+export const getPractitioners = async (): Promise<Practitioner[]> => {
+  const response = await axios.get<Practitioner[]>(`${API_URL}/practitioners`);
   return response.data;
 };
 

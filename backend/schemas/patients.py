@@ -5,6 +5,7 @@ from typing import List, Optional
 from pydantic import BaseModel, ConfigDict
 
 from schemas.biopsies import BiopsySchema
+from schemas.practitioners import PractitionerSchema
 from schemas.radiology import RadiologySchema
 
 
@@ -37,6 +38,7 @@ class PatientSchema(BaseModel):
     biopsies: List[BiopsySchema] = []
     radiology_studies: List[RadiologySchema] = []
     urgent: bool = False
+    reviewer: Optional[PractitionerSchema] = None
     progress: PatientProgress = PatientProgress()
 
 
@@ -55,3 +57,5 @@ class PatientUpdate(BaseModel):
     """Corps de `PATCH /patients/{id}` : seuls les champs envoyés changent."""
 
     urgent: Optional[bool] = None
+    # `null` explicite : retire le relecteur. Absent : ne change rien.
+    reviewer_id: Optional[str] = None

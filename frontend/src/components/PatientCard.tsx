@@ -17,6 +17,7 @@ import Avatar from './ui/Avatar';
 import StepTrack from './ui/StepTrack';
 import ActionMenu from './ui/ActionMenu';
 import UrgentPill from './ui/UrgentPill';
+import ReviewerLabel from './ui/ReviewerLabel';
 import { examCount, plural, slideCount, statusOf, toneText } from '../features/patients/patientStatus';
 import { usePatientActions, type PatientActionsOptions } from '../features/patients/usePatientActions';
 
@@ -32,7 +33,7 @@ const PatientCard = ({ patient, ...options }: PatientCardProps) => {
 
   return (
     <article className="wg-card px-6 py-5" aria-label={`Dossier de ${patient.name}`}>
-      <div className="grid items-center gap-x-6 gap-y-4 lg:grid-cols-[minmax(220px,1fr)_130px_minmax(360px,1.6fr)_230px]">
+      <div className="grid items-center gap-x-6 gap-y-4 lg:grid-cols-[minmax(220px,1fr)_160px_minmax(360px,1.6fr)_230px]">
         {/* ---------- Identité ---------- */}
         <div className="flex min-w-0 items-center gap-4">
           <Avatar name={patient.name} size={48} />
@@ -68,6 +69,9 @@ const PatientCard = ({ patient, ...options }: PatientCardProps) => {
               )}
             </>
           )}
+          <div className="pt-1" title="Relecteur du dossier">
+            <ReviewerLabel reviewer={patient.reviewer} size={20} />
+          </div>
         </div>
 
         {/* ---------- Avancement ---------- */}
