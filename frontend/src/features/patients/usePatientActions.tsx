@@ -404,7 +404,8 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
     <>
       {reviewerMode && (
         <ReviewerDialog
-          patient={patient}
+          subtitle={patient.name}
+          currentId={patient.reviewer?.id ?? null}
           mode={reviewerMode}
           excludeId={reviewerMode === 'avis' ? profile?.id : undefined}
           onClose={() => setReviewerMode(null)}

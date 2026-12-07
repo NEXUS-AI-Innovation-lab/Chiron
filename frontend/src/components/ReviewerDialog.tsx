@@ -8,12 +8,14 @@
 import { useState } from "react";
 import CloseIcon from "@mui/icons-material/Close";
 
-import type { Patient } from "../services/api";
 import Avatar from "./ui/Avatar";
 import { usePractitioners } from "../features/patients/usePractitioners";
 
 interface ReviewerDialogProps {
-  patient: Patient;
+  /** Ce qui est concerné : un nom de patient, ou « 3 dossiers ». */
+  subtitle: string;
+  /** Relecteur actuel, présélectionné ; `null` si aucun ou s'ils diffèrent. */
+  currentId: string | null;
   onClose: () => void;
   /** Enregistre le choix ; `null` retire le relecteur. */
   onSave: (reviewerId: string | null) => Promise<void>;
@@ -26,12 +28,18 @@ interface ReviewerDialogProps {
   excludeId?: string;
 }
 
-export default function ReviewerDialog({ patient, onClose, onSave, mode = "relecteur", excludeId }: ReviewerDialogProps) {
+export default function ReviewerDialog({
+  subtitle,
+  currentId,
+  onClose,
+  onSave,
+  mode = "relecteur",
+  excludeId,
+}: ReviewerDialogProps) {
   const { practitioners: all, failed } = usePractitioners();
   const practitioners = all?.filter((p) => p.id !== excludeId) ?? null;
   const asking = mode === "avis";
-  const initial = patient.reviewer?.id && patient.reviewer.id !== excludeId ? patient.reviewer.id : null;
-  const [choice, setChoice] = useState<string | null>(asking ? initial : (patient.reviewer?.id ?? null));
+  const [choice, setChoice] = useState<string | null>(asking && currentId === excludeId ? null : currentId);
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
@@ -78,7 +86,7 @@ export default function ReviewerDialog({ patient, onClose, onSave, mode = "relec
               {asking ? "Demander un avis" : "Relecteur du dossier"}
             </h2>
             <p className="truncate text-[13px] text-muted">
-              {asking ? `${patient.name} · le confrère choisi devient relecteur du dossier` : patient.name}
+              {asking ? `${subtitle} · le confrère choisi devient relecteur` : subtitle}
             </p>
           </div>
           <button
@@ -121,7 +129,7 @@ export default function ReviewerDialog({ patient, onClose, onSave, mode = "relec
               saving ||
               failed ||
               practitioners === null ||
-              (asking ? choice === null : choice === (patient.reviewer?.id ?? null))
+              (asking ? choice === null : choice === currentId)
             }
             className="wg-btn wg-btn-primary"
           >

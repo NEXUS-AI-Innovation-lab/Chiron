@@ -37,14 +37,36 @@ const COMPARE: Record<TableSortKey, (a: Patient, b: Patient) => number> = {
     (a.reviewer?.display_name ?? '\uffff').localeCompare(b.reviewer?.display_name ?? '\uffff', 'fr', { sensitivity: 'base' }),
 };
 
-function PatientRow({ patient, ...options }: { patient: Patient } & PatientActionsOptions) {
+interface Selection {
+  /** Identifiants cochés (US-031). Absent : pas de cases à cocher. */
+  selected?: Set<number>;
+  onToggle?: (id: number) => void;
+}
+
+function PatientRow({
+  patient,
+  selected,
+  onToggle,
+  ...options
+}: { patient: Patient } & PatientActionsOptions & Selection) {
   const { primary, menu, erreur, clearErreur, dialogs } = usePatientActions(patient, options);
   const status = statusOf(patient);
 
   return (
     <>
-      <tr className="border-t border-line hover:bg-raised/50">
-        <td className="py-3.5 pl-6 pr-4">
+      <tr className={`border-t border-line ${selected?.has(patient.id) ? 'bg-accent-soft/60' : 'hover:bg-raised/50'}`}>
+        {selected && (
+          <td className="w-10 py-3.5 pl-6">
+            <input
+              type="checkbox"
+              checked={selected.has(patient.id)}
+              onChange={() => onToggle?.(patient.id)}
+              aria-label={`Sélectionner le dossier de ${patient.name}`}
+              className="h-[18px] w-[18px] accent-[var(--wg-ink)]"
+            />
+          </td>
+        )}
+        <td className={`py-3.5 pr-4 ${selected ? 'pl-3' : 'pl-6'}`}>
           <div className="flex min-w-0 items-center gap-3">
             <Avatar name={patient.name} size={34} />
             <div className="min-w-0">
@@ -85,7 +107,7 @@ function PatientRow({ patient, ...options }: { patient: Patient } & PatientActio
       </tr>
       {erreur && (
         <tr>
-          <td colSpan={6} className="px-6 pb-3">
+          <td colSpan={selected ? 7 : 6} className="px-6 pb-3">
             <div className="wg-note wg-note-danger">
               <p className="flex-1">{erreur}</p>
               <button type="button" onClick={clearErreur} className="shrink-0 font-semibold" aria-label="Masquer le message">
@@ -128,13 +150,22 @@ function SortHeader({
   );
 }
 
-interface PatientTableProps extends PatientActionsOptions {
+interface PatientTableProps extends PatientActionsOptions, Selection {
   patients: Patient[];
+  /** Coche ou décoche toutes les lignes affichées. */
+  onToggleAll?: (ids: number[], checked: boolean) => void;
   /** Contenu ajouté sous l'en-tête (barre de sélection, par exemple). */
   children?: ReactNode;
 }
 
-export default function PatientTable({ patients, children, ...options }: PatientTableProps) {
+export default function PatientTable({
+  patients,
+  children,
+  selected,
+  onToggle,
+  onToggleAll,
+  ...options
+}: PatientTableProps) {
   const [sort, setSort] = useState<{ key: TableSortKey; dir: Direction } | null>(null);
 
   const rows = useMemo(() => {
@@ -142,6 +173,8 @@ export default function PatientTable({ patients, children, ...options }: Patient
     const sign = sort.dir === 'asc' ? 1 : -1;
     return [...patients].sort((a, b) => sign * COMPARE[sort.key](a, b));
   }, [patients, sort]);
+
+  const selectedCount = selected ? rows.filter((patient) => selected.has(patient.id)).length : 0;
 
   const onSort = (key: TableSortKey) =>
     setSort((current) =>
@@ -154,7 +187,21 @@ export default function PatientTable({ patients, children, ...options }: Patient
       <table className="w-full min-w-[1140px] border-collapse text-left">
         <thead>
           <tr className="text-[13px] text-muted">
-            <SortHeader label="Patient" column="name" sort={sort} onSort={onSort} className="pl-6" />
+            {selected && (
+              <th scope="col" className="w-10 py-3 pl-6">
+                <input
+                  type="checkbox"
+                  ref={(box) => {
+                    if (box) box.indeterminate = selectedCount > 0 && selectedCount < rows.length;
+                  }}
+                  checked={rows.length > 0 && selectedCount === rows.length}
+                  onChange={(event) => onToggleAll?.(rows.map((patient) => patient.id), event.target.checked)}
+                  aria-label="Sélectionner tous les dossiers affichés"
+                  className="h-[18px] w-[18px] accent-[var(--wg-ink)]"
+                />
+              </th>
+            )}
+            <SortHeader label="Patient" column="name" sort={sort} onSort={onSort} className={selected ? 'pl-3' : 'pl-6'} />
             <SortHeader label="Avancement" column="progress" sort={sort} onSort={onSort} />
             <SortHeader label="Imagerie" column="imaging" sort={sort} onSort={onSort} />
             <SortHeader label="Relecteur" column="reviewer" sort={sort} onSort={onSort} />
@@ -166,7 +213,7 @@ export default function PatientTable({ patients, children, ...options }: Patient
         </thead>
         <tbody>
           {rows.map((patient) => (
-            <PatientRow key={patient.id} patient={patient} {...options} />
+            <PatientRow key={patient.id} patient={patient} selected={selected} onToggle={onToggle} {...options} />
           ))}
         </tbody>
       </table>
