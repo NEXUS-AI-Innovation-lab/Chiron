@@ -162,7 +162,7 @@ export default function Dashboard() {
   return (
     <AppShell
       title="Dossiers patients"
-      user={username}
+
       actions={
         <>
           <button

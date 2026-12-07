@@ -1,131 +1,175 @@
 /**
- * Cadre commun des écrans de navigation : barre supérieure + zone de contenu.
+ * Cadre commun des écrans de navigation : barre supérieure + contenu.
+ *
+ * Barre blanche de la charte Chiron (planches 02 et 03, story US-126) :
+ * marque écrite à gauche, onglets en pilule, puis à droite le thème et
+ * l'identité du praticien connecté, avec la déconnexion dans son menu.
  *
  * Volontairement ABSENT des deux visionneuses (lame et radiologie) : pendant
  * la manipulation d'une image médicale, l'écran doit être entièrement dédié à
- * l'image. Ces pages portent leur propre retour explicite vers le tableau de
- * bord.
- *
- * La barre reste sombre (#1e2a3a) dans les deux thèmes : c'est le repère fixe
- * de l'application, celui qui permet de savoir en permanence où l'on est et
- * comment revenir en arrière.
+ * l'image. Ces pages portent leur propre retour libellé vers la file.
  */
 
-import { useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { NavLink, useNavigate } from "react-router-dom";
 
-import DarkModeIcon from "@mui/icons-material/DarkMode";
-import LightModeIcon from "@mui/icons-material/LightMode";
+import DarkModeOutlinedIcon from "@mui/icons-material/DarkModeOutlined";
+import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
 import LogoutIcon from "@mui/icons-material/Logout";
+import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 
 import { useTheme } from "../features/theme/themeContext";
 import { useAuth } from "../features/auth/authContext";
-import Logo from "./Logo";
+import Avatar from "./ui/Avatar";
+import Wordmark from "./ui/Wordmark";
 
 interface AppShellProps {
-  /** Titre de la page, affiché à droite de la marque. */
-  title: string;
-  /** Nom de l'utilisateur connecté, affiché dans la pastille. */
-  user: string;
-  /** Actions propres à la page (boutons), alignées à droite du titre. */
+  /**
+   * Titre de page optionnel. Les écrans qui composent leur propre en-tête
+   * (bandeau de la file) ne le passent pas.
+   */
+  title?: string;
+  /** Actions de l'en-tête optionnel, alignées à droite du titre. */
   actions?: ReactNode;
   children: ReactNode;
 }
 
-/** Initiales de l'utilisateur, deux lettres au maximum. */
-function initialsOf(name: string): string {
-  return name
-    .split(" ")
-    .map((part) => part[0])
-    .join("")
-    .toUpperCase()
-    .slice(0, 2);
-}
+/**
+ * Onglets de la barre. Seuls les écrans qui EXISTENT y figurent : la maquette
+ * montre aussi « Patients », « Imagerie » et « Avis demandés », qui n'ont pas
+ * encore d'écran. Un onglet qui ne mène nulle part serait un mensonge.
+ */
+const TABS = [{ to: "/dashboard", label: "Ma file" }];
 
-export default function AppShell({ title, user, actions, children }: AppShellProps) {
+export default function AppShell({ title, actions, children }: AppShellProps) {
   const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
-  const { signOut } = useAuth();
+  const { profile, signOut } = useAuth();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-  // Ferme la session Supabase ; AuthProvider efface aussi la clé historique
-  // `biopsie_user`.
+  const name = profile?.displayName ?? "Utilisateur";
+
+  // Le menu se ferme au clic extérieur et à la touche Échap.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onClick = (event: MouseEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+
   const handleLogout = async () => {
     await signOut();
     navigate("/login");
   };
 
+  const themeLabel = theme === "dark" ? "Passer en thème clair" : "Passer en thème sombre";
+
   return (
     <div className="min-h-screen bg-canvas">
       {/* ---------- Barre supérieure ---------- */}
-      <header className="bg-nav text-nav-ink">
-        <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4 md:px-8">
-          {/* Marque : ramène au tableau de bord, comme partout sur le web */}
+      <header className="border-b border-line bg-surface">
+        <div className="mx-auto flex h-[68px] max-w-[1440px] items-center gap-8 px-4 md:px-10">
           <button
             type="button"
             onClick={() => navigate("/dashboard")}
-            className="flex items-center gap-2 rounded-lg px-1 py-1"
-            title="Revenir au tableau de bord"
+            className="rounded-full px-1"
+            title="Revenir à ma file"
           >
-            {/* La barre reste sombre dans les deux themes : le logo y est
-                donc toujours dans sa version claire. */}
-            <Logo fond="sombre" hauteur={36} />
-            <span className="text-[15px] font-semibold tracking-tight">Chiron.</span>
+            <Wordmark />
           </button>
 
-          {/* Pas de titre de page ici : il est déjà affiché juste en dessous,
-              en grand. Le répéter à 40 px d'écart n'apporte rien et alourdit
-              la barre. */}
+          <nav aria-label="Navigation principale" className="flex items-center gap-1">
+            {TABS.map((tab) => (
+              <NavLink
+                key={tab.to}
+                to={tab.to}
+                className={({ isActive }) =>
+                  `inline-flex h-10 items-center rounded-full px-4 text-[15px] font-semibold ${
+                    isActive ? "bg-accent-soft text-accent-text" : "text-muted hover:text-ink"
+                  }`
+                }
+              >
+                {tab.label}
+              </NavLink>
+            ))}
+          </nav>
 
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex items-center gap-3">
             <button
               type="button"
               onClick={toggleTheme}
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-nav-muted hover:bg-white/10 hover:text-nav-ink"
-              title={theme === "dark" ? "Passer en thème clair" : "Passer en thème sombre"}
-              aria-label={theme === "dark" ? "Passer en thème clair" : "Passer en thème sombre"}
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-line text-muted hover:border-line-strong hover:text-ink"
+              title={themeLabel}
+              aria-label={themeLabel}
             >
               {theme === "dark" ? (
-                <LightModeIcon fontSize="small" />
+                <LightModeOutlinedIcon sx={{ fontSize: 20 }} />
               ) : (
-                <DarkModeIcon fontSize="small" />
+                <DarkModeOutlinedIcon sx={{ fontSize: 20 }} />
               )}
             </button>
 
             {/* Identité : l'utilisateur doit voir sous quel nom il signe ses
                 annotations, c'est une exigence de traçabilité médicale. */}
-            <div className="ml-1 flex items-center gap-2.5 pl-2">
-              <span
-                aria-hidden="true"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-xs font-semibold"
+            <div className="relative" ref={menuRef}>
+              <button
+                type="button"
+                onClick={() => setMenuOpen((open) => !open)}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                className="flex items-center gap-3 rounded-full py-1 pl-1 pr-2 hover:bg-raised"
               >
-                {initialsOf(user)}
-              </span>
-              <span className="hidden text-sm sm:block">{user}</span>
-            </div>
+                <Avatar name={name} size={38} variant="navy" />
+                <span className="hidden text-left leading-tight sm:block">
+                  <span className="block text-[14px] font-bold text-ink">{name}</span>
+                  {profile?.profession && (
+                    <span className="block text-[12px] text-muted">{profile.profession}</span>
+                  )}
+                </span>
+                <KeyboardArrowDownIcon sx={{ fontSize: 20 }} className="text-faint" />
+              </button>
 
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-nav-muted hover:bg-white/10 hover:text-nav-ink"
-              title="Se déconnecter"
-              aria-label="Se déconnecter"
-            >
-              <LogoutIcon fontSize="small" />
-            </button>
+              {menuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 top-[calc(100%+8px)] z-40 w-56 rounded-2xl border border-line bg-surface p-1.5 shadow-[var(--wg-shadow-pop)]"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleLogout}
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14px] font-medium text-ink hover:bg-raised"
+                  >
+                    <LogoutIcon sx={{ fontSize: 18 }} className="text-muted" />
+                    Se déconnecter
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
 
-      {/* ---------- Titre de page et actions ---------- */}
-      <div className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-5 md:px-8">
+      {/* ---------- En-tête de page (optionnel) ---------- */}
+      {title && (
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-3 px-4 pt-8 md:px-10">
           <h1 className="wg-h1">{title}</h1>
           {actions && <div className="ml-auto flex flex-wrap gap-2">{actions}</div>}
         </div>
-      </div>
+      )}
 
-      {/* ---------- Contenu ---------- */}
-      <main className="mx-auto max-w-7xl px-4 py-6 md:px-8">{children}</main>
+      <main className="mx-auto max-w-[1440px] px-4 py-6 md:px-10">{children}</main>
     </div>
   );
 }
