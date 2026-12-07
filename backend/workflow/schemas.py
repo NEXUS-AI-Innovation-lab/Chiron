@@ -27,7 +27,7 @@ class StepStateSchema(BaseModel):
 class WorkflowStateSchema(BaseModel):
     """Avancement complet, tel que le frontend en a besoin pour s'initialiser."""
 
-    extraction_id: int
+    patient_id: int
     current_step: str
     current_position: int
     step_count: int
@@ -46,6 +46,8 @@ class StepSavePayload(BaseModel):
     """
 
     data: Dict[str, Any] = Field(default_factory=dict)
+    # Ignoré : le signataire est l'utilisateur connecté (US-130). Accepté
+    # pour ne pas rejeter un ancien client.
     validated_by: Optional[str] = None
     validate_step: bool = True
 

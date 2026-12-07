@@ -14,7 +14,7 @@ from schemas.patients import PatientCreate, PatientUpdate
 from services import tile_cleanup
 from services.auth import CurrentUser
 from services.errors import Conflict, Forbidden, InvalidInput, NotFound
-from workflow.constants import FIRST_STEP, STEP_IDS, step_position
+from workflow.constants import FIRST_STEP, STEP_IDS
 
 
 def safe_folder_name(value: str) -> str:
@@ -37,35 +37,39 @@ def get_patient(db: Session, patient_id: int) -> models.Patient:
 
 
 def progress_of(patient: models.Patient) -> dict:
-    """Avancement du dossier : celui de son dossier d'analyse le plus avancé.
+    """Avancement du compte rendu du dossier (US-130).
 
-    Uniquement ce que la base contient : une extraction sans état de workflow
-    est à sa première étape (l'état est créé à la première ouverture).
+    `step` reste vide tant que personne n'a rien saisi ni validé : ouvrir
+    une lame ne suffit pas à « démarrer » un dossier. `analyses` compte les
+    zones exportées du dossier.
     """
-    best_rank, best = 0, {"step": None, "completed": False}
-    for extraction in patient.extractions:
-        workflow = extraction.workflow
-        step = workflow.current_step if workflow and workflow.current_step in STEP_IDS else FIRST_STEP
-        completed = bool(workflow and workflow.completed_at)
-        rank = len(STEP_IDS) + 1 if completed else step_position(step)
-        if rank > best_rank:
-            best_rank, best = rank, {"step": step, "completed": completed}
-    return {**best, "analyses": len(patient.extractions)}
+    workflow = patient.workflow
+    started = workflow is not None and any(
+        step.validated_at is not None
+        or any(value not in (None, "", [], {}) for value in (step.data or {}).values())
+        for step in workflow.steps
+    )
+    step = None
+    if started:
+        step = workflow.current_step if workflow.current_step in STEP_IDS else FIRST_STEP
+    return {
+        "step": step,
+        "completed": bool(workflow and workflow.completed_at),
+        "analyses": len(patient.extractions),
+    }
 
 
 def last_activity_of(patient: models.Patient) -> Optional[datetime]:
     """Date de la dernière activité connue du dossier (US-028).
 
     La plus récente entre sa création, sa dernière modification (urgence,
-    relecteur, import d'imagerie) et, pour chaque dossier d'analyse, sa
-    création et le dernier changement de son avancement. `None` si aucune
-    de ces dates n'est connue.
+    relecteur, import d'imagerie), le dernier changement de son compte rendu
+    et la création de chaque zone exportée. `None` si aucune n'est connue.
     """
     dates = [patient.created_at, patient.updated_at]
-    for extraction in patient.extractions:
-        dates.append(extraction.created_at)
-        if extraction.workflow is not None:
-            dates.append(extraction.workflow.updated_at)
+    if patient.workflow is not None:
+        dates.append(patient.workflow.updated_at)
+    dates.extend(extraction.created_at for extraction in patient.extractions)
     known = [date for date in dates if date is not None]
     return max(known) if known else None
 

@@ -1,6 +1,6 @@
-"""Routes HTTP du moteur de workflow.
+"""Routes HTTP du compte rendu d'un dossier patient (US-130).
 
-Le routeur ne contient aucune règle métier : il résout l'extraction,
+Le routeur ne contient aucune règle métier : il résout le dossier,
 délègue au service et traduit les erreurs en codes HTTP.
 """
 
@@ -9,12 +9,14 @@ from sqlalchemy.orm import Session
 
 import database
 import models
+from routers.dependencies import require_user
+from services.auth import CurrentUser
 
 from . import service
 from .constants import STEP_IDS
 from .schemas import StepSavePayload, TransitionPayload, WorkflowStateSchema
 
-router = APIRouter(prefix="/extractions", tags=["workflow"])
+router = APIRouter(tags=["workflow"])
 
 #: Codes métier -> statut HTTP.
 _STATUS_BY_CODE = {
@@ -25,13 +27,11 @@ _STATUS_BY_CODE = {
 }
 
 
-def _get_extraction(extraction_id: int, db: Session) -> models.Extraction:
-    extraction = (
-        db.query(models.Extraction).filter(models.Extraction.id == extraction_id).first()
-    )
-    if extraction is None:
-        raise HTTPException(status_code=404, detail="Extraction introuvable.")
-    return extraction
+def _get_patient(patient_id: int, db: Session) -> models.Patient:
+    patient = db.query(models.Patient).filter(models.Patient.id == patient_id).first()
+    if patient is None:
+        raise HTTPException(status_code=404, detail="Dossier patient introuvable.")
+    return patient
 
 
 def _handle(error: service.WorkflowError) -> HTTPException:
@@ -41,34 +41,35 @@ def _handle(error: service.WorkflowError) -> HTTPException:
     )
 
 
-@router.get("/{extraction_id}/workflow", response_model=WorkflowStateSchema)
-def get_workflow(extraction_id: int, db: Session = Depends(database.get_db)):
-    """Avancement du workflow, reconstruit au premier appel si nécessaire."""
-    extraction = _get_extraction(extraction_id, db)
-    state = service.get_or_create_state(db, extraction)
+@router.get("/patients/{patient_id}/workflow", response_model=WorkflowStateSchema)
+def get_workflow(patient_id: int, db: Session = Depends(database.get_db)):
+    """Compte rendu du dossier, créé vide au premier appel."""
+    patient = _get_patient(patient_id, db)
+    state = service.get_or_create_state(db, patient)
     return service.to_schema(state)
 
 
-@router.put("/{extraction_id}/workflow/steps/{step}", response_model=WorkflowStateSchema)
+@router.put("/patients/{patient_id}/workflow/steps/{step}", response_model=WorkflowStateSchema)
 def save_workflow_step(
-    extraction_id: int,
+    patient_id: int,
     step: str,
     payload: StepSavePayload,
     db: Session = Depends(database.get_db),
+    user: CurrentUser = Depends(require_user),
 ):
     """Enregistre une étape.
 
     `validate_step=false` conserve un brouillon sans franchir l'étape ;
     `true` valide et fait avancer le parcours d'un cran.
     """
-    extraction = _get_extraction(extraction_id, db)
+    patient = _get_patient(patient_id, db)
     try:
         state = service.save_step(
             db,
-            extraction,
+            patient,
             step,
             payload.data,
-            payload.validated_by,
+            user.display_name,
             payload.validate_step,
         )
     except service.WorkflowError as error:
@@ -76,16 +77,16 @@ def save_workflow_step(
     return service.to_schema(state)
 
 
-@router.post("/{extraction_id}/workflow/goto", response_model=WorkflowStateSchema)
+@router.post("/patients/{patient_id}/workflow/goto", response_model=WorkflowStateSchema)
 def goto_workflow_step(
-    extraction_id: int,
+    patient_id: int,
     payload: TransitionPayload,
     db: Session = Depends(database.get_db),
 ):
     """Revient sur une étape déjà accessible (navigation « Retour »)."""
-    extraction = _get_extraction(extraction_id, db)
+    patient = _get_patient(patient_id, db)
     try:
-        state = service.goto_step(db, extraction, payload.step)
+        state = service.goto_step(db, patient, payload.step)
     except service.WorkflowError as error:
         raise _handle(error) from error
     return service.to_schema(state)

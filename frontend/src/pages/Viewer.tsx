@@ -28,6 +28,7 @@ import WorkflowStepper from "../features/workflow/components/WorkflowStepper";
 import { STEP_COUNT } from "../features/workflow/steps";
 import { useOlgaForm } from "../features/workflow/useOlgaForm";
 import { useWorkflow } from "../features/workflow/useWorkflow";
+import { useAuth } from "../features/auth/authContext";
 import { apiFetch } from "../services/http";
 
 type ToolType = "move" | "rect" | "circle" | "polygon" | "text";
@@ -45,7 +46,26 @@ interface Shape {
   textOffsetY?: number;
   id?: number;
   author?: string;
+  /** Tracé de l'utilisateur connecté, d'après le serveur (US-130). */
+  mine?: boolean;
 }
+
+/** Tracé tel que l'enregistre le serveur. */
+type SavedShape = Pick<Shape, "type" | "x" | "y" | "w" | "h" | "radius" | "text" | "points">;
+
+type DrawingSave = "idle" | "saving" | "saved" | "error";
+
+/** Champs enregistrés d'un tracé ; l'auteur est fixé par le serveur. */
+const toSaved = (shape: Shape): SavedShape => ({
+  type: shape.type,
+  x: shape.x,
+  y: shape.y,
+  w: shape.w ?? 0,
+  h: shape.h ?? 0,
+  radius: shape.radius ?? 0,
+  text: shape.text ?? "",
+  points: shape.points ?? [],
+});
 
 interface InstanSegResult {
   suggestion: string;
@@ -66,34 +86,43 @@ export default function Viewer() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const currentUser = localStorage.getItem("biopsie_user") || "Inconnu";
+  const { profile } = useAuth();
+  // Nom affiché sur mes tracés ; le serveur le relit de toute façon dans le jeton.
+  const currentUser = profile?.displayName || localStorage.getItem("biopsie_user") || "Moi";
 
   const searchParams = new URLSearchParams(location.search);
   const rawUrl = searchParams.get("url");
   const patientName = location.state?.patientName || "Patient";
   const folderId = location.state?.folderId || "X-00";
-  const defaultDziFilename = location.state?.image_url;
-  const extractionId = location.state?.extractionId;
+  const defaultDziFilename: string | undefined = location.state?.image_url;
+  // Dossier et lame ouverts : le compte rendu est celui du dossier, les
+  // tracés sont ceux de la lame (US-130).
+  const patientId: number | null = location.state?.patientId ?? null;
+  const biopsyId: number | null = location.state?.biopsyId ?? null;
+  // Zone exportée à recadrer à l'ouverture, le cas échéant.
   const initialROI = location.state?.roi;
-  const isAnnotationMode = !!extractionId;
+  const slideLabel = (defaultDziFilename ?? rawUrl ?? "")
+    .split("/")
+    .pop()
+    ?.replace(/\.dzi$/i, "");
 
   const [loading, setLoading] = useState(false);
-  // Panneau ouvert d'emblée (planche 05) : le compte rendu, ou en mode
-  // création le bouton qui crée le dossier d'analyse.
+  // Panneau du compte rendu ouvert d'emblée (planche 05).
   const [showSidebar, setShowSidebar] = useState(true);
   const [aiSuggestion, setAiSuggestion] = useState<string | null>(null);
   const [aiContours, setAiContours] = useState<InstanSegContour[]>([]);
   const [showAiPoints, setShowAiPoints] = useState(true);
-  const [showSuccessModal, setShowSuccessModal] = useState(false);
-  const [newExtractionId, setNewExtractionId] = useState<number | null>(null);
+  const [drawingSave, setDrawingSave] = useState<DrawingSave>("idle");
+  // Mes tracés tels que le serveur les connaît, pour n'enregistrer qu'un changement.
+  const savedMine = useRef<string | null>(null);
   const [, setRedrawToken] = useState(0);
 
   const [showTexts, setShowTexts] = useState(true);
 
-  // --- ÉTAT DU WORKFLOW ---
-  // L'avancement vient du serveur : rouvrir une extraction reprend là où le
-  // travail s'était arrêté au lieu de repartir de l'étape 1.
-  const workflow = useWorkflow(extractionId ?? null, currentUser);
+  // --- COMPTE RENDU DU DOSSIER ---
+  // L'avancement vient du serveur : rouvrir le dossier, depuis n'importe
+  // laquelle de ses lames, reprend là où le travail s'était arrêté.
+  const workflow = useWorkflow(patientId);
   const currentStep = workflow.currentIndex;
   const isWorkflowFinished = workflow.isComplete;
 
@@ -107,7 +136,6 @@ export default function Viewer() {
     ...formData,
   };
 
-  const [labelInput, setLabelInput] = useState("Extraction");
   const [selectedShapeIndex, setSelectedShapeIndex] = useState<number | null>(null);
 
   // Outils
@@ -129,7 +157,10 @@ export default function Viewer() {
   // --- FORMULAIRE OLGA DE L'ÉTAPE COURANTE ---
   // Le hook gère le chargement, l'annulation des requêtes obsolètes et le
   // repli sur l'instantané JSON Schema si OLGA est indisponible.
-  const olgaForm = useOlgaForm(currentStep, isAnnotationMode);
+  const olgaForm = useOlgaForm(currentStep, true);
+
+  /** Tracé modifiable par l'utilisateur connecté. */
+  const isMine = (shape: Shape) => shape.mine ?? (!shape.author || shape.author === currentUser);
 
   /** Écrit une valeur de formulaire sans capturer un `formData` périmé. */
   const handleFieldChange = (key: string, value: unknown) => {
@@ -150,7 +181,7 @@ export default function Viewer() {
         id: "openseadragon-viewer",
         prefixUrl: "https://openseadragon.github.io/openseadragon/images/",
         tileSources: finalTileSource,
-        showNavigator: !isAnnotationMode,
+        showNavigator: true,
         // Mini-carte de la planche 05 : vignette sombre, zone vue en vert.
         navigatorPosition: "TOP_RIGHT",
         navigatorWidth: "200px",
@@ -191,58 +222,6 @@ export default function Viewer() {
             initialROI.h,
           );
           viewer.viewport.fitBounds(roiRect, true);
-
-          if (isAnnotationMode) {
-            setTimeout(() => {
-              const homeZoom = viewer.viewport.getZoom();
-              const minZoom = homeZoom;
-              const maxZoom = Math.max(2.5, homeZoom * 8);
-
-              // `minZoomLevel` / `maxZoomLevel` sont documentées comme options
-              // du constructeur ; OpenSeadragon les lit aussi sur le viewport,
-              // mais ses types ne les déclarent pas.
-              const zoomBounds = viewer.viewport as OpenSeadragon.Viewport & {
-                minZoomLevel: number;
-                maxZoomLevel: number;
-              };
-              zoomBounds.minZoomLevel = minZoom;
-              zoomBounds.maxZoomLevel = maxZoom;
-
-              viewer.addHandler("animation", () => {
-                const bounds = roiRect;
-                const current = viewer.viewport.getBounds();
-                let newX = current.x;
-                let newY = current.y;
-                if (current.width >= bounds.width)
-                  newX = bounds.x + (bounds.width - current.width) / 2;
-                else
-                  newX = Math.max(
-                    bounds.x,
-                    Math.min(newX, bounds.x + bounds.width - current.width),
-                  );
-
-                if (current.height >= bounds.height)
-                  newY = bounds.y + (bounds.height - current.height) / 2;
-                else
-                  newY = Math.max(
-                    bounds.y,
-                    Math.min(newY, bounds.y + bounds.height - current.height),
-                  );
-
-                if (newX !== current.x || newY !== current.y) {
-                  viewer.viewport.fitBounds(
-                    new OpenSeadragon.Rect(
-                      newX,
-                      newY,
-                      current.width,
-                      current.height,
-                    ),
-                    true,
-                  );
-                }
-              });
-            }, 100);
-          }
         });
       }
     } catch (e) {
@@ -251,7 +230,7 @@ export default function Viewer() {
     return () => {
       if (viewerRef.current) viewerRef.current.destroy();
     };
-  }, [rawUrl, isAnnotationMode, initialROI]);
+  }, [rawUrl, initialROI]);
 
   useEffect(() => {
     if (viewerRef.current) {
@@ -343,8 +322,7 @@ export default function Viewer() {
       // Lame ouverte : le dossier peut en porter plusieurs (US-043).
       image_url: defaultDziFilename,
       patient_name: patientName,
-      annotation_label: labelInput,
-      extraction_id: extractionId,
+      annotation_label: "",
     };
 
     try {
@@ -427,7 +405,7 @@ export default function Viewer() {
   const handleUndo = () => {
     const myShapes = shapes
       .map((s, i) => ({ ...s, originalIndex: i }))
-      .filter((s) => s.author === currentUser || !s.author);
+      .filter((s) => isMine(s));
     if (myShapes.length === 0) return;
     const lastMyShape = myShapes[myShapes.length - 1];
     const newShapes = shapes.filter((_, i) => i !== lastMyShape.originalIndex);
@@ -436,7 +414,7 @@ export default function Viewer() {
 
   const handleDeleteAll = () => {
     if (confirm("Voulez-vous supprimer VOS annotations ?")) {
-      setShapes((prev) => prev.filter((s) => s.author !== currentUser));
+      setShapes((prev) => prev.filter((s) => !isMine(s)));
       setSelectedShapeIndex(null);
       setAiContours([]);
     }
@@ -462,7 +440,7 @@ export default function Viewer() {
 
   const handleTextMouseDown = (e: React.MouseEvent, index: number) => {
     if (currentTool !== "move") return;
-    if (shapes[index].author && shapes[index].author !== currentUser) return;
+    if (!isMine(shapes[index])) return;
     e.stopPropagation();
     e.preventDefault();
     setMovingTextIndex(index);
@@ -483,7 +461,7 @@ export default function Viewer() {
     }
 
     if (currentTool !== "move") return;
-    if (shapes[index].author && shapes[index].author !== currentUser) return;
+    if (!isMine(shapes[index])) return;
 
     if (shapes[index].type !== "text") {
       return;
@@ -668,6 +646,7 @@ export default function Viewer() {
         new OpenSeadragon.Point(currentDragShape.radius || 0, 0),
       ).x,
       author: currentUser,
+      mine: true,
     };
 
     if (
@@ -679,10 +658,6 @@ export default function Viewer() {
         setSelectedShapeIndex(next.length - 1);
         return next;
       });
-      if (!isAnnotationMode) {
-        setCurrentTool("move");
-        setShowSidebar(true);
-      }
     }
     setDragStart(null);
     setCurrentDragShape(null);
@@ -711,6 +686,7 @@ export default function Viewer() {
             h: 0,
             points: imagePoints,
             author: currentUser,
+            mine: true,
           },
         ];
         setSelectedShapeIndex(next.length - 1);
@@ -762,6 +738,7 @@ export default function Viewer() {
           h: ptText.y,
           text: textValue,
           author: currentUser,
+          mine: true,
         },
       ]);
     }
@@ -770,7 +747,7 @@ export default function Viewer() {
   };
 
   const startEditingText = (index: number) => {
-    if (shapes[index].author && shapes[index].author !== currentUser) return;
+    if (!isMine(shapes[index])) return;
     setEditingShapeIndex(index);
     setTextValue(shapes[index].text || "");
   };
@@ -794,7 +771,7 @@ export default function Viewer() {
         sw = p2.x - p1.x,
         sh = p2.y - p1.y;
 
-      const isMe = shape.author === currentUser;
+      const isMe = isMine(shape);
       const strokeColor = isMe ? "#10b981" : "#f59e0b";
       const fillColor = isMe
         ? "rgba(16, 185, 129, 0.3)"
@@ -909,7 +886,7 @@ export default function Viewer() {
   const renderTextOverlays = () => {
     if (!viewerRef.current) return null;
     return shapes.map((shape, idx) => {
-      const isMe = shape.author === currentUser;
+      const isMe = isMine(shape);
       const strokeColor = isMe ? "#10b981" : "#f59e0b";
       const textColor = isMe ? "#facc15" : "#f87171";
 
@@ -1117,48 +1094,48 @@ export default function Viewer() {
     });
   };
 
+  // --- TRACÉS DE LA LAME (US-130) ---
+  // Chargés à l'ouverture, tous auteurs confondus ; seuls les miens sont
+  // ensuite enregistrés, automatiquement, peu après chaque changement.
   useEffect(() => {
-    if (extractionId) {
-      setLoading(true);
+    if (!biopsyId) return;
+    let active = true;
+    const baseUrl = import.meta.env.VITE_API_URL || "http://localhost:8002";
+    apiFetch(`${baseUrl}/biopsies/${biopsyId}/drawings`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
+      .then((data: Shape[]) => {
+        if (!active) return;
+        setShapes(data);
+        savedMine.current = JSON.stringify(data.filter((shape) => shape.mine).map(toSaved));
+      })
+      .catch(() => active && setDrawingSave("error"));
+    return () => {
+      active = false;
+    };
+  }, [biopsyId]);
+
+  const mineJson = JSON.stringify(shapes.filter(isMine).map(toSaved));
+  useEffect(() => {
+    // Rien à faire avant le premier chargement, ni sans changement.
+    if (!biopsyId || savedMine.current === null || mineJson === savedMine.current) return;
+    const timer = window.setTimeout(async () => {
+      setDrawingSave("saving");
       const baseUrl = import.meta.env.VITE_API_URL || "http://localhost:8002";
-      apiFetch(`${baseUrl}/extractions/${extractionId}/details`)
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.drawings) {
-            setShapes(data.drawings);
-          }
-          if (data) {
-            // Les valeurs du formulaire viennent désormais du moteur de
-            // workflow ; on ne garde ici que le libellé de l'extraction.
-            setLabelInput(data.annotation_label || data.name || data.filename || "Extraction");
-          }
-        })
-        .catch((err) => console.error("Erreur chargement:", err))
-        .finally(() => setLoading(false));
-    }
-  }, [extractionId]);
-
-  const handleGoToExtraction = () => {
-    setShowSuccessModal(false);
-    if (newExtractionId) {
-      navigate(`/viewer?url=${encodeURIComponent(defaultDziFilename || "")}`, {
-        state: {
-          patientName: patientName,
-          folderId: folderId,
-          image_url: defaultDziFilename,
-          extractionId: newExtractionId,
-          roi: shapes[0],
-        },
-      });
-    } else {
-      setShowSidebar(false);
-    }
-  };
-
-  const handleStayOnImage = () => {
-    setShowSuccessModal(false);
-    setShowSidebar(false);
-  };
+      try {
+        const res = await apiFetch(`${baseUrl}/biopsies/${biopsyId}/drawings`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: mineJson,
+        });
+        if (!res.ok) throw new Error(String(res.status));
+        savedMine.current = mineJson;
+        setDrawingSave("saved");
+      } catch {
+        setDrawingSave("error");
+      }
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [mineJson, biopsyId]);
 
   // --- NAVIGATION DU WORKFLOW ---
   // « Suivant » persiste l'étape puis laisse le serveur décider de la
@@ -1174,92 +1151,6 @@ export default function Viewer() {
 
   const handlePrevWorkflowStep = () => {
     void workflow.goBack();
-  };
-
-  const handleSaveAction = async () => {
-    if (!shapes.length && !extractionId) return;
-    setLoading(true);
-    const baseUrl = import.meta.env.VITE_API_URL || "http://localhost:8002";
-    const shape = shapes.length > 0 ? shapes[0] : { x: 0, y: 0, w: 0, h: 0 };
-
-    const payload = {
-      filename: defaultDziFilename || "biopsie_cmu_1.dzi",
-      x: Math.round(shape.x || 0),
-      y: Math.round(shape.y || 0),
-      width: Math.round(shape.w || 0),
-      height: Math.round(shape.h || 0),
-      patient_folder: folderId,
-      // Lame ouverte : le dossier peut en porter plusieurs (US-043).
-      image_url: defaultDziFilename,
-      patient_name: patientName,
-      annotation_label: labelInput,
-      extraction_id: extractionId,
-      owner: currentUser,
-      drawings: shapes,
-      prelevement_type: formValues.prelevementType || "",
-      prelevement_date: formValues.prelevementDate || null,
-      block_number: formValues.blockNumber || "",
-      fixation: formValues.fixation || "",
-      slide_count: formValues.slideCount
-        ? parseInt(String(formValues.slideCount), 10)
-        : null,
-      staining: Array.isArray(formValues.staining)
-        ? formValues.staining
-        : formValues.staining
-          ? [formValues.staining]
-          : [],
-      macro_obs: formValues.macroObs || "",
-      micro_obs: formValues.microObs || "",
-      histo_type: formValues.histoType || "",
-      sbr_grade: formValues.sbrGrade || "",
-      margins: formValues.margins || "",
-      hormonal_receptors: formValues.hormonalReceptors || "",
-      diagnosis: formValues.diagnosis || "",
-      comments: formValues.comments || "",
-      status: formValues.status || "en_analyse",
-      pathologist: formValues.pathologist || "",
-      validation_date: formValues.validationDate || null,
-    };
-
-    try {
-      const url = isAnnotationMode
-        ? `${baseUrl}/annotations/save`
-        : `${baseUrl}/extract-roi`;
-      const res = await apiFetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-
-      if (res.ok) {
-        if (!isAnnotationMode) {
-          if (data && data.extraction_id)
-            setNewExtractionId(data.extraction_id);
-          else if (data && data.id) setNewExtractionId(data.id);
-          setShowSuccessModal(true);
-        } else {
-          alert("✅ Dossier mis à jour !");
-          navigate("/dashboard");
-        }
-      } else {
-        // Le backend renvoie `{ detail }` : l'afficher évite un « Erreur
-        // serveur » opaque qui n'indique ni la cause ni la marche à suivre.
-        const detail =
-          typeof data?.detail === "string"
-            ? data.detail
-            : typeof data?.detail?.message === "string"
-              ? data.detail.message
-              : `Le serveur a répondu ${res.status}.`;
-        alert(`Échec de l'enregistrement : ${detail}`);
-      }
-    } catch (error) {
-      alert(
-        `Serveur injoignable : ${error instanceof Error ? error.message : "vérifiez que le backend tourne sur le port 8002."}`,
-      );
-    } finally {
-      setLoading(false);
-    }
   };
 
   return (
@@ -1408,31 +1299,24 @@ export default function Viewer() {
             </div>
             <div className="truncate text-[12px] leading-snug text-overlay-muted">
               <span className="wg-id">{folderId}</span>
-              {isAnnotationMode ? ` · ${labelInput || "extraction"}` : " · lame entière"}
+              {slideLabel ? ` · ${slideLabel}` : ""}
             </div>
           </div>
         </div>
 
-        {/* ---------- Analyse assistée, en haut à droite ----------
-            Sous la mini-carte quand elle est affichée (mode création). */}
-        <div
-          className={`pointer-events-none absolute right-4 z-20 flex flex-col items-end gap-2 ${
-            isAnnotationMode ? "top-4" : "top-[160px]"
-          }`}
-        >
-          {isAnnotationMode && (
-            <button
-              onClick={handleAiAnalysis}
-              disabled={loading}
-              data-active="true"
-              className="wg-overlay-action pointer-events-auto font-semibold"
-              title="Lance ou relance la segmentation InstanSeg sur la zone"
-            >
-              <SmartToyIcon fontSize="small" />
-              {loading ? "Analyse…" : aiSuggestion ? "Relancer l'analyse IA" : "Analyse IA"}
-            </button>
-          )}
-          {isAnnotationMode && aiSuggestion && (
+        {/* ---------- Analyse assistée, en haut à droite, sous la mini-carte ---------- */}
+        <div className="pointer-events-none absolute right-4 top-[160px] z-20 flex flex-col items-end gap-2">
+          <button
+            onClick={handleAiAnalysis}
+            disabled={loading}
+            data-active="true"
+            className="wg-overlay-action pointer-events-auto font-semibold"
+            title="Lance ou relance la segmentation InstanSeg sur la zone"
+          >
+            <SmartToyIcon fontSize="small" />
+            {loading ? "Analyse…" : aiSuggestion ? "Relancer l'analyse IA" : "Analyse IA"}
+          </button>
+          {aiSuggestion && (
             <div
               role="group"
               aria-label="Points détectés par l'IA"
@@ -1461,7 +1345,7 @@ export default function Viewer() {
               title="Afficher le panneau"
             >
               <DescriptionIcon fontSize="small" />
-              {isAnnotationMode ? "Compte rendu" : "Nouvelle extraction"}
+              Compte rendu
             </button>
           )}
         </div>
@@ -1480,6 +1364,18 @@ export default function Viewer() {
             <span className="flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-full bg-[#f59e0b]" /> Collègues
             </span>
+          </div>
+          {/* Enregistrement automatique de mes tracés (US-130). */}
+          <div aria-live="polite" className="mt-2 text-center text-[11px] text-overlay-muted">
+            {!biopsyId
+              ? "Tracés non enregistrés : lame inconnue"
+              : drawingSave === "saving"
+                ? "Enregistrement des tracés…"
+                : drawingSave === "saved"
+                  ? "Tracés enregistrés"
+                  : drawingSave === "error"
+                    ? "Échec de l’enregistrement des tracés"
+                    : "Vos tracés sont enregistrés automatiquement"}
           </div>
         </div>
 
@@ -1513,59 +1409,55 @@ export default function Viewer() {
             data-active={currentTool === "rect"}
             aria-pressed={currentTool === "rect"}
             className="wg-overlay-btn"
-            title={isAnnotationMode ? "Tracer un rectangle" : "Délimiter la zone à extraire"}
-            aria-label={isAnnotationMode ? "Tracer un rectangle" : "Délimiter la zone à extraire"}
+            title="Tracer un rectangle"
+            aria-label="Tracer un rectangle"
           >
             <CropSquareIcon fontSize="small" />
           </button>
-          {isAnnotationMode && (
-            <>
-              <button
-                onClick={() => setCurrentTool("circle")}
-                data-active={currentTool === "circle"}
-                aria-pressed={currentTool === "circle"}
-                className="wg-overlay-btn"
-                title="Tracer un cercle"
-                aria-label="Tracer un cercle"
-              >
-                <RadioButtonUncheckedIcon fontSize="small" />
-              </button>
-              <button
-                onClick={() => {
-                  setCurrentTool("polygon");
-                  setPolyPoints([]);
-                }}
-                data-active={currentTool === "polygon"}
-                aria-pressed={currentTool === "polygon"}
-                className="wg-overlay-btn"
-                title="Tracer un polygone"
-                aria-label="Tracer un polygone"
-              >
-                <PolylineIcon fontSize="small" />
-              </button>
-              <button
-                onClick={() => {
-                  setCurrentTool("text");
-                  setPendingTextPos(null);
-                }}
-                data-active={currentTool === "text"}
-                aria-pressed={currentTool === "text"}
-                className="wg-overlay-btn"
-                title="Ajouter un texte"
-                aria-label="Ajouter un texte"
-              >
-                <TextFieldsIcon fontSize="small" />
-              </button>
-              <button
-                onClick={() => setShowTexts(!showTexts)}
-                className="wg-overlay-btn"
-                title={showTexts ? "Masquer les textes" : "Afficher les textes"}
-                aria-label={showTexts ? "Masquer les textes" : "Afficher les textes"}
-              >
-                {showTexts ? <VisibilityIcon fontSize="small" /> : <VisibilityOffIcon fontSize="small" />}
-              </button>
-            </>
-          )}
+          <button
+            onClick={() => setCurrentTool("circle")}
+            data-active={currentTool === "circle"}
+            aria-pressed={currentTool === "circle"}
+            className="wg-overlay-btn"
+            title="Tracer un cercle"
+            aria-label="Tracer un cercle"
+          >
+            <RadioButtonUncheckedIcon fontSize="small" />
+          </button>
+          <button
+            onClick={() => {
+              setCurrentTool("polygon");
+              setPolyPoints([]);
+            }}
+            data-active={currentTool === "polygon"}
+            aria-pressed={currentTool === "polygon"}
+            className="wg-overlay-btn"
+            title="Tracer un polygone"
+            aria-label="Tracer un polygone"
+          >
+            <PolylineIcon fontSize="small" />
+          </button>
+          <button
+            onClick={() => {
+              setCurrentTool("text");
+              setPendingTextPos(null);
+            }}
+            data-active={currentTool === "text"}
+            aria-pressed={currentTool === "text"}
+            className="wg-overlay-btn"
+            title="Ajouter un texte"
+            aria-label="Ajouter un texte"
+          >
+            <TextFieldsIcon fontSize="small" />
+          </button>
+          <button
+            onClick={() => setShowTexts(!showTexts)}
+            className="wg-overlay-btn"
+            title={showTexts ? "Masquer les textes" : "Afficher les textes"}
+            aria-label={showTexts ? "Masquer les textes" : "Afficher les textes"}
+          >
+            {showTexts ? <VisibilityIcon fontSize="small" /> : <VisibilityOffIcon fontSize="small" />}
+          </button>
 
           <span className="wg-overlay-sep" />
 
@@ -1600,36 +1492,10 @@ export default function Viewer() {
         </div>
       </div>
 
-      {/* ================== CONFIRMATION DE CRÉATION ================== */}
-      {showSuccessModal && (
-        <div className="wg-modal-backdrop" role="dialog" aria-modal="true">
-          <div className="wg-modal max-w-sm">
-            <div className="wg-modal-body text-center">
-              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-accent-soft text-accent-text">
-                <CheckCircleIcon />
-              </div>
-              <h2 className="wg-modal-title">Dossier d'analyse créé</h2>
-              <p className="mt-2 text-[13px] text-muted">
-                La zone extraite est enregistrée. Vous pouvez ouvrir le dossier
-                pour saisir le compte rendu, ou poursuivre sur la lame.
-              </p>
-            </div>
-            <div className="wg-modal-foot">
-              <button onClick={handleStayOnImage} className="wg-btn wg-btn-secondary">
-                Rester sur la lame
-              </button>
-              <button onClick={handleGoToExtraction} className="wg-btn wg-btn-primary">
-                <VisibilityIcon fontSize="small" /> Ouvrir le dossier
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* ================== PANNEAU LATÉRAL : COMPTE RENDU ==================
           Le panneau suit le thème de l'application (et non l'image) : c'est
           une zone de LECTURE et de SAISIE, pas d'observation. */}
-      {showSidebar && !showSuccessModal && (
+      {showSidebar && (
         <aside className="z-20 flex w-[450px] flex-col border-l border-line bg-surface">
           <div className="relative border-b border-line px-6 py-5 pr-16">
             <button
@@ -1641,154 +1507,93 @@ export default function Viewer() {
             >
               <CloseIcon fontSize="small" />
             </button>
-            <h2 className="wg-panel-title">
-              {isAnnotationMode ? "Compte rendu" : "Nouvelle extraction"}
-            </h2>
+            <h2 className="wg-panel-title">Compte rendu</h2>
             <p className="mt-0.5 text-[13px] text-muted">
-              {isAnnotationMode ? "Anatomopathologie · " : ""}
-              {patientName} · <span className="wg-id">{folderId}</span>
+              Anatomopathologie · {patientName} · <span className="wg-id">{folderId}</span>
             </p>
           </div>
 
-          {!isAnnotationMode ? (
-            /* ---------- Mode création : pas de formulaire OLGA ---------- */
-            <div className="wg-scroll flex-1 overflow-y-auto px-6 py-5">
-              <div className="mb-5">
-                <label className="wg-label" htmlFor="extraction-label">
-                  Nom de l'extraction
-                </label>
-                <input
-                  id="extraction-label"
-                  type="text"
-                  value={labelInput}
-                  onChange={(e) => setLabelInput(e.target.value)}
-                  className="wg-input"
-                />
-              </div>
-              <div className="wg-note wg-note-accent">
-                Délimitez une zone sur la lame avec l'outil rectangle, puis
-                validez ci-dessous pour créer le dossier d'analyse.
-              </div>
-            </div>
-          ) : (
-            /* ---------- Mode annotation : workflow OLGA ---------- */
-            <div className="wg-scroll flex-1 overflow-y-auto px-6 py-5">
-              {/* Avancement du dossier, tel que le serveur le connaît */}
-              {workflow.state && (
-                <WorkflowStepper
-                  state={workflow.state}
-                  onSelect={workflow.goToStep}
-                  disabled={workflow.status === "saving"}
-                />
-              )}
-
-              {aiSuggestion && (
-                <div className="mb-5 rounded-2xl border border-line bg-surface p-4 shadow-[var(--wg-shadow-card)]">
-                  <h3 className="wg-panel-section mb-2 flex items-center gap-2">
-                    <SmartToyIcon sx={{ fontSize: 18 }} className="text-accent-text" /> Analyse InstanSeg
-                  </h3>
-                  {/* Aide au diagnostic, jamais un diagnostic : la mesure est
-                      présentée telle quelle, sans interprétation. */}
-                  <pre className="whitespace-pre-wrap rounded-xl bg-raised p-3 font-mono text-xs leading-relaxed text-muted">
-                    {aiSuggestion}
-                  </pre>
-                </div>
-              )}
-
-              <div className="mb-5">
-                <label className="wg-label" htmlFor="extraction-label-edit">
-                  Nom de l'extraction
-                </label>
-                <input
-                  id="extraction-label-edit"
-                  type="text"
-                  value={labelInput}
-                  onChange={(e) => setLabelInput(e.target.value)}
-                  className="wg-input"
-                />
-              </div>
-
-
-              {workflow.error && (
-                <div className="wg-note wg-note-danger mb-4">
-                  <p className="flex-1">{workflow.error}</p>
-                  <button
-                    type="button"
-                    onClick={workflow.clearError}
-                    className="shrink-0 font-semibold"
-                    aria-label="Masquer le message"
-                  >
-                    ✕
-                  </button>
-                </div>
-              )}
-
-              {/* Dossier validé : information, et non écran bloquant. Le
-                  formulaire de l'étape courante reste modifiable. */}
-              {isWorkflowFinished && (
-                <div className="wg-note wg-note-accent mb-4">
-                  <CheckCircleIcon sx={{ fontSize: 16 }} />
-                  <p className="flex-1">
-                    Les quatre étapes sont validées. Vous pouvez encore corriger
-                    une étape en la sélectionnant ci-dessus.
-                  </p>
-                </div>
-              )}
-
-              <OlgaFormPanel
-                {...olgaForm}
-                values={formValues}
-                onChange={handleFieldChange}
-                disabled={loading || workflow.status === "saving"}
+          {/* ---------- Compte rendu du dossier : workflow OLGA ---------- */}
+          <div className="wg-scroll flex-1 overflow-y-auto px-6 py-5">
+            {/* Avancement du dossier, tel que le serveur le connaît */}
+            {workflow.state && (
+              <WorkflowStepper
+                state={workflow.state}
+                onSelect={workflow.goToStep}
+                disabled={workflow.status === "saving"}
               />
-            </div>
-          )}
+            )}
+
+            {aiSuggestion && (
+              <div className="mb-5 rounded-2xl border border-line bg-surface p-4 shadow-[var(--wg-shadow-card)]">
+                <h3 className="wg-panel-section mb-2 flex items-center gap-2">
+                  <SmartToyIcon sx={{ fontSize: 18 }} className="text-accent-text" /> Analyse InstanSeg
+                </h3>
+                {/* Aide au diagnostic, jamais un diagnostic : la mesure est
+                    présentée telle quelle, sans interprétation. */}
+                <pre className="whitespace-pre-wrap rounded-xl bg-raised p-3 font-mono text-xs leading-relaxed text-muted">
+                  {aiSuggestion}
+                </pre>
+              </div>
+            )}
+
+            {workflow.error && (
+              <div className="wg-note wg-note-danger mb-4">
+                <p className="flex-1">{workflow.error}</p>
+                <button
+                  type="button"
+                  onClick={workflow.clearError}
+                  className="shrink-0 font-semibold"
+                  aria-label="Masquer le message"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+
+            {/* Dossier validé : information, et non écran bloquant. Le
+                formulaire de l'étape courante reste modifiable. */}
+            {isWorkflowFinished && (
+              <div className="wg-note wg-note-accent mb-4">
+                <CheckCircleIcon sx={{ fontSize: 16 }} />
+                <p className="flex-1">
+                  Les quatre étapes sont validées. Vous pouvez encore corriger
+                  une étape en la sélectionnant ci-dessus.
+                </p>
+              </div>
+            )}
+
+            <OlgaFormPanel
+              {...olgaForm}
+              values={formValues}
+              onChange={handleFieldChange}
+              disabled={loading || workflow.status === "saving"}
+            />
+          </div>
 
           {/* ---------- Actions du panneau ---------- */}
           <div className="flex gap-2 border-t border-line px-6 py-4">
-            {!isAnnotationMode ? (
+            {workflow.canGoBack && (
               <button
-                onClick={handleSaveAction}
-                disabled={loading}
-                className="wg-btn wg-btn-primary wg-btn-lg flex-1"
+                onClick={handlePrevWorkflowStep}
+                disabled={workflow.status === "saving"}
+                className="wg-btn wg-btn-secondary wg-btn-lg"
               >
-                {loading ? "Création…" : "Créer le dossier d'analyse"}
+                Retour
               </button>
-            ) : (
-              <>
-                {workflow.canGoBack && (
-                  <button
-                    onClick={handlePrevWorkflowStep}
-                    disabled={workflow.status === "saving"}
-                    className="wg-btn wg-btn-secondary wg-btn-lg"
-                  >
-                    Retour
-                  </button>
-                )}
-
-                <button
-                  onClick={handleNextWorkflowStep}
-                  disabled={workflow.status === "saving" || !olgaForm.schema}
-                  className="wg-btn wg-btn-primary wg-btn-lg flex-1"
-                >
-                  {workflow.status === "saving"
-                    ? "Enregistrement…"
-                    : currentStep + 1 < STEP_COUNT
-                      ? `Valider l'étape ${currentStep + 1} sur ${STEP_COUNT}`
-                      : `Valider l'étape ${STEP_COUNT} sur ${STEP_COUNT}`}
-                </button>
-
-                {isWorkflowFinished && (
-                  <button
-                    onClick={handleSaveAction}
-                    disabled={loading}
-                    className="wg-btn wg-btn-secondary"
-                  >
-                    {loading ? "Enregistrement…" : "Mettre à jour"}
-                  </button>
-                )}
-              </>
             )}
+
+            <button
+              onClick={handleNextWorkflowStep}
+              disabled={workflow.status === "saving" || !olgaForm.schema}
+              className="wg-btn wg-btn-primary wg-btn-lg flex-1"
+            >
+              {workflow.status === "saving"
+                ? "Enregistrement…"
+                : currentStep + 1 < STEP_COUNT
+                  ? `Valider l'étape ${currentStep + 1} sur ${STEP_COUNT}`
+                  : `Valider l'étape ${STEP_COUNT} sur ${STEP_COUNT}`}
+            </button>
           </div>
         </aside>
       )}

@@ -11,7 +11,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import CloseIcon from '@mui/icons-material/Close';
-import AddIcon from '@mui/icons-material/Add';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import BiotechOutlinedIcon from '@mui/icons-material/BiotechOutlined';
@@ -62,7 +61,6 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
 
   const [extractions, setExtractions] = useState<Extraction[]>([]);
   const [showModal, setShowModal] = useState(false);
-  const [hasExtractions, setHasExtractions] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   // Choix du relecteur : « relecteur » (US-127) ou demande d'avis (US-100).
@@ -87,23 +85,12 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
             const res = await apiFetch(`${apiUrl}/patients/${patient.folder_id}/extractions`);
             const data = await res.json();
             if (data && data.length > 0) {
-                setHasExtractions(true);
                 setExtractions(data);
-            } else {
-                setHasExtractions(false);
             }
         } catch (e) { console.error("Erreur check extractions", e); }
     };
     checkExisting();
   }, [patient.folder_id]);
-
-  const handleAnnotateClick = async () => {
-    if (extractions.length > 0) {
-        setShowModal(true);
-    } else {
-        openViewer();
-    }
-  };
 
   const supprimerExtraction = (id: number) =>
     demanderConfirmation(
@@ -123,7 +110,6 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
         if (res.ok) {
             const newExtractions = extractions.filter(ex => ex.id !== id);
             setExtractions(newExtractions);
-            if (newExtractions.length === 0) setHasExtractions(false);
         } else {
             const err = await res.json();
             setErreur(typeof err.detail === 'string' ? err.detail : 'Suppression refusée.');
@@ -131,25 +117,27 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
     } catch { setErreur('Serveur injoignable.'); }
   };
 
-  const openViewer = (extractionData?: Extraction) => {
-    const mainImageUrl = (patient.biopsies && patient.biopsies.length > 0)
-        ? patient.biopsies[0].image_url
-        : "biopsie_cmu_1.dzi";
+  // Lame ouverte par défaut : la première importée (US-043).
+  const mainBiopsy = patient.biopsies?.[0];
+  const mainBiopsyUrl = mainBiopsy?.image_url ?? "";
 
-    navigate(`/viewer?url=${encodeURIComponent(mainImageUrl)}`, {
+  /**
+   * Ouvre la lame avec le compte rendu du dossier (US-130). Une zone
+   * exportée s'ouvre sur sa lame, recadrée sur la zone.
+   */
+  const openViewer = (extractionData?: Extraction) => {
+    if (!mainBiopsy) return;
+    navigate(`/viewer?url=${encodeURIComponent(mainBiopsy.image_url)}`, {
         state: {
+            patientId: patient.id,
             patientName: patient.name,
             folderId: patient.folder_id,
-            image_url: mainImageUrl,
+            biopsyId: mainBiopsy.id,
+            image_url: mainBiopsy.image_url,
             roi: extractionData ? extractionData.roi : null,
-            extractionId: extractionData ? extractionData.id : null,
         }
     });
   };
-
-  const mainBiopsyUrl = (patient.biopsies && patient.biopsies.length > 0)
-      ? patient.biopsies[0].image_url
-      : "";
 
   /** Message d'erreur lisible, quelle que soit la forme de la réponse. */
   const messageErreur = (cause: unknown, repli: string): string =>
@@ -304,11 +292,12 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
    * importer une imagerie, démarrer l'analyse, la reprendre ou la relire.
    */
   const primary = (() => {
-    if (patient.progress?.completed) {
-      return { label: 'Consulter', style: 'wg-btn-secondary', run: handleAnnotateClick };
+    // Le compte rendu est celui du dossier : il se reprend depuis la lame.
+    if (mainBiopsyUrl && patient.progress?.completed) {
+      return { label: 'Consulter', style: 'wg-btn-secondary', run: () => openViewer() };
     }
-    if (hasExtractions || (patient.progress?.analyses ?? 0) > 0) {
-      return { label: 'Reprendre', style: 'wg-btn-primary', run: handleAnnotateClick };
+    if (mainBiopsyUrl && patient.progress?.step) {
+      return { label: 'Reprendre', style: 'wg-btn-primary', run: () => openViewer() };
     }
     if (mainBiopsyUrl) {
       return { label: 'Commencer', style: 'wg-btn-secondary', run: () => openViewer() };
@@ -485,7 +474,7 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
                 Fermer
               </button>
               <button onClick={() => openViewer()} className="wg-btn wg-btn-primary">
-                <AddIcon fontSize="small" /> Nouveau dossier
+                <BiotechOutlinedIcon fontSize="small" /> Ouvrir la lame
               </button>
             </div>
           </div>
