@@ -29,16 +29,11 @@ async def import_biopsy(
 ) -> models.Biopsy:
     """Importe une lame : copie temporaire, envoi dans le stockage S3, tuilage DZI, ligne en base.
 
-    Un dossier ne porte qu'une lame : tout le reste de l'application
-    travaille sur `patient.biopsies[0]`. Accepter la seconde donnait
-    l'illusion d'un import réussi alors qu'elle restait invisible.
+    Un dossier peut porter plusieurs lames (US-043). Deux lames du même nom
+    écriraient dans les mêmes tuiles et le même objet S3 : la seconde est
+    refusée avant l'envoi plutôt que d'écraser la première.
     """
     patient = get_patient(db, patient_id)
-    if patient.biopsies:
-        raise Conflict(
-            f"Ce dossier contient deja une lame ({patient.biopsies[0].image_url}). "
-            "Supprimez-la avant d'en importer une autre."
-        )
 
     extension = Path(file.filename or "").suffix.lower()
     if extension not in SLIDE_EXTENSIONS:
@@ -50,6 +45,12 @@ async def import_biopsy(
     source_name = Path(file.filename or "biopsy.svs").name
     source_path: Optional[Path] = None
     dzi_path = patient_dir / f"{Path(source_name).stem}.dzi"
+    image_url = f"{folder_id}/{dzi_path.name}"
+    if any(biopsy.image_url == image_url for biopsy in patient.biopsies):
+        raise Conflict(
+            f"Ce dossier contient deja une lame nommee « {Path(source_name).stem} ». "
+            "Renommez le fichier ou supprimez l'ancienne lame avant de l'importer."
+        )
 
     try:
         # Le fichier est copié par blocs : il n'est jamais chargé intégralement
@@ -84,7 +85,7 @@ async def import_biopsy(
 
         biopsy = models.Biopsy(
             patient_id=patient.id,
-            image_url=f"{folder_id}/{dzi_path.name}",
+            image_url=image_url,
             status="Non analysé",
         )
         db.add(biopsy)
@@ -102,8 +103,27 @@ async def import_biopsy(
             source_path.unlink()
 
 
-def download_biopsy_source(patient: models.Patient, prefix: str = "chiron") -> Path:
-    """Télécharge la lame source d'un patient depuis le stockage S3 vers un fichier temporaire.
+def find_biopsy(patient: models.Patient, image_url: Optional[str] = None) -> models.Biopsy:
+    """Lame du dossier désignée par son `image_url`, ou la première importée.
+
+    :raises NotFound: le dossier n'a pas de lame, ou pas celle demandée.
+    """
+    if not patient.biopsies:
+        raise NotFound("Aucune biopsie disponible pour ce patient")
+    if not image_url:
+        return patient.biopsies[0]
+    for biopsy in patient.biopsies:
+        if biopsy.image_url == image_url:
+            return biopsy
+    raise NotFound("Cette lame n'appartient pas a ce dossier")
+
+
+def download_biopsy_source(
+    patient: models.Patient, prefix: str = "chiron", image_url: Optional[str] = None
+) -> Path:
+    """Télécharge une lame source du patient depuis le stockage S3 vers un fichier temporaire.
+
+    `image_url` désigne la lame (chemin du .dzi) ; sans lui, la première.
 
     Le nom de l'objet stocké ne correspond pas toujours au DZI affiché (voir
     `storage.py`) : on essaie les emplacements du plus précis au plus large,
@@ -111,11 +131,9 @@ def download_biopsy_source(patient: models.Patient, prefix: str = "chiron") -> P
 
     L'appelant doit supprimer le fichier renvoyé une fois le travail fini.
     """
-    if not patient.biopsies:
-        raise NotFound("Aucune biopsie disponible pour ce patient")
-
+    biopsy = find_biopsy(patient, image_url)
     candidates = storage.candidate_object_keys(
-        object_storage, patient.folder_id, patient.biopsies[0].image_url
+        object_storage, patient.folder_id, biopsy.image_url
     )
 
     for key in candidates:

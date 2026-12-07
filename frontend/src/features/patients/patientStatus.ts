@@ -6,7 +6,7 @@
 
 import { WORKFLOW_STEPS } from "../workflow/steps";
 import type { StepState } from "../../components/ui/StepTrack";
-import type { Patient } from "../../services/api";
+import type { Biopsy, Patient } from "../../services/api";
 
 export type StatusTone = "accent" | "warn" | "danger" | "muted" | "ink";
 
@@ -21,6 +21,9 @@ export interface PatientStatus {
 }
 
 export const slideCount = (patient: Patient) => patient.biopsies?.length ?? 0;
+/** Nom lisible d'une lame : le fichier importé, sans dossier ni extension. */
+export const slideName = (biopsy: Biopsy) =>
+  (biopsy.image_url.split("/").pop() ?? biopsy.image_url).replace(/\.dzi$/i, "");
 export const examCount = (patient: Patient) => patient.radiology_studies?.length ?? 0;
 export const hasImaging = (patient: Patient) => slideCount(patient) + examCount(patient) > 0;
 

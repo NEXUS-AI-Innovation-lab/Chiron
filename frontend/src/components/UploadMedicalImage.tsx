@@ -11,6 +11,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import axios from 'axios';
 import { getImportProgress, uploadMedicalImage, type Patient } from '../services/api';
 import { newImportId, overallPercent, phaseLabel, type ServerProgress } from '../features/imaging/importProgress';
+import { plural, slideCount, slideName } from '../features/patients/patientStatus';
 
 interface UploadMedicalImageProps {
   patients: Patient[];
@@ -42,6 +43,20 @@ const TYPES: Record<ImageType, { label: string; hint: string; accept: string; pa
 /** Le dossier porte déjà une imagerie de ce type : le serveur refuserait. */
 const hasType = (patient: Patient | undefined, type: ImageType) =>
   Boolean(patient && (type === 'biopsy' ? patient.biopsies?.length : patient.radiology_studies?.length));
+
+/**
+ * Un dossier accepte plusieurs lames (US-043) mais un seul examen : seul
+ * l'examen « occupe » la place.
+ */
+const isFull = (patient: Patient | undefined, type: ImageType) =>
+  type === 'radiology' && hasType(patient, type);
+
+/** Lame du même nom déjà dans le dossier : le serveur la refuserait. */
+const sameSlide = (patient: Patient | undefined, file: File | null) => {
+  if (!patient || !file) return null;
+  const stem = file.name.replace(/\.[^.]+$/, '');
+  return patient.biopsies?.find((biopsy) => slideName(biopsy) === stem) ? stem : null;
+};
 
 /** « de Marc », mais « d’Amélie » : élision devant une voyelle ou un h. */
 const deName = (name: string) => (/^[aeiouyhàâäéèêëîïôöùûü]/i.test(name) ? `d’${name}` : `de ${name}`);
@@ -118,16 +133,13 @@ const TypeCard = ({
  * n'acceptent pas les mêmes fichiers. Le type attendu est donc choisi AVANT
  * le fichier, et les extensions autorisées sont affichées en clair : c'est ce
  * qui évite un rejet incompréhensible après plusieurs minutes d'envoi. Pour
- * la même raison, un dossier qui porte déjà une imagerie de ce type est
- * signalé avant l'envoi : le serveur n'en accepte qu'une.
+ * la même raison, ce que le serveur refuserait est signalé avant l'envoi :
+ * un second examen, ou une lame portant le nom d'une lame déjà importée.
  */
 export default function UploadMedicalImage({ patients, initialPatientId, onClose, onUploaded }: UploadMedicalImageProps) {
   const [patientId, setPatientId] = useState(initialPatientId ? String(initialPatientId) : '');
   const preset = patients.find((patient) => patient.id === initialPatientId);
-  // Dossier présélectionné qui a déjà sa lame : on propose d'emblée la radio.
-  const [type, setType] = useState<ImageType>(
-    hasType(preset, 'biopsy') && !hasType(preset, 'radiology') ? 'radiology' : 'biopsy',
-  );
+  const [type, setType] = useState<ImageType>('biopsy');
   const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -164,7 +176,8 @@ export default function UploadMedicalImage({ patients, initialPatientId, onClose
   const phase = phaseLabel(type, progress, server);
 
   const patient = patients.find((candidate) => String(candidate.id) === patientId);
-  const occupied = hasType(patient, type);
+  const occupied = isFull(patient, type);
+  const duplicate = type === 'biopsy' ? sameSlide(patient, file) : null;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -271,7 +284,7 @@ export default function UploadMedicalImage({ patients, initialPatientId, onClose
                 {patients.map((candidate) => (
                   <option key={candidate.id} value={candidate.id}>
                     {candidate.name} · {candidate.folder_id}
-                    {hasType(candidate, type) ? ` (a déjà ${type === 'biopsy' ? 'sa lame' : 'son examen'})` : ''}
+                    {isFull(candidate, type) ? ' (a déjà son examen)' : ''}
                   </option>
                 ))}
               </select>
@@ -285,9 +298,19 @@ export default function UploadMedicalImage({ patients, initialPatientId, onClose
 
           {occupied && patient && (
             <p className="wg-note wg-note-warn" role="status">
-              {type === 'biopsy'
-                ? `Le dossier ${deName(patient.name)} a déjà sa lame. Supprimez-la depuis le menu du dossier avant d’en importer une autre.`
-                : `Le dossier ${deName(patient.name)} a déjà son examen. Détachez-le depuis le menu du dossier avant d’en importer un autre.`}
+              {`Le dossier ${deName(patient.name)} a déjà son examen. Détachez-le depuis le menu du dossier avant d’en importer un autre.`}
+            </p>
+          )}
+
+          {type === 'biopsy' && patient && slideCount(patient) > 0 && !duplicate && (
+            <p className="text-[13px] text-muted">
+              {`Le dossier ${deName(patient.name)} contient déjà ${plural(slideCount(patient), 'lame')}. La nouvelle s’y ajoute.`}
+            </p>
+          )}
+
+          {duplicate && patient && (
+            <p className="wg-note wg-note-warn" role="status">
+              {`Le dossier ${deName(patient.name)} contient déjà une lame « ${duplicate} ». Renommez le fichier ou supprimez l’ancienne lame avant de l’importer.`}
             </p>
           )}
 
@@ -398,7 +421,7 @@ export default function UploadMedicalImage({ patients, initialPatientId, onClose
           </button>
           <button
             onClick={submit}
-            disabled={sending || !file || !patientId || occupied}
+            disabled={sending || !file || !patientId || occupied || Boolean(duplicate)}
             className="wg-btn wg-btn-primary wg-btn-lg"
           >
             <FileUploadOutlinedIcon fontSize="small" /> {sending ? 'Import…' : 'Importer le fichier'}

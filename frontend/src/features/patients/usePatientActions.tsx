@@ -31,13 +31,14 @@ import {
   markReviewGiven,
   requestReview,
   updatePatient,
+  type Biopsy,
   type Patient,
 } from '../../services/api';
 import { useAuth } from '../auth/authContext';
 import { apiFetch } from '../../services/http';
 import type { ActionItem } from '../../components/ui/ActionMenu';
 import ReviewerDialog from '../../components/ReviewerDialog';
-import { slideCount } from './patientStatus';
+import { slideCount, slideName } from './patientStatus';
 
 interface Extraction {
   id: number;
@@ -212,13 +213,11 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
       },
     );
 
-  const supprimerLame = () => {
-    const biopsy = patient.biopsies?.[0];
-    if (!biopsy) return;
+  const supprimerLame = (biopsy: Biopsy) => {
     demanderConfirmation(
-      'Supprimer la lame ?',
+      `Supprimer la lame « ${slideName(biopsy)} » ?`,
       "Son image et ses tuiles seront effacées. Les extractions déjà réalisées sont " +
-        'conservées. Vous pourrez ensuite importer une autre lame.',
+        'conservées. Les autres lames du dossier ne sont pas touchées.',
       'Supprimer la lame',
       async () => {
         try {
@@ -375,14 +374,20 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
       onSelect: basculerUrgence,
       disabled: busy || !onUpdated,
     },
-    {
-      label: 'Supprimer la lame',
+    // Une entrée par lame : le dossier peut en porter plusieurs (US-043).
+    ...(slides === 0
+      ? [{ label: 'Supprimer la lame', onSelect: () => {}, disabled: true }]
+      : (patient.biopsies ?? []).map((biopsy) => ({
+          label: slides === 1 ? 'Supprimer la lame' : `Supprimer la lame « ${slideName(biopsy)} »`,
+          onSelect: () => supprimerLame(biopsy),
+          disabled: busy,
+        }))
+    ).map((item, index) => ({
+      ...item,
       icon: <DeleteOutlineIcon sx={{ fontSize: 18 }} />,
-      onSelect: supprimerLame,
-      disabled: slides === 0 || busy,
       danger: true,
-      separated: true,
-    },
+      separated: index === 0,
+    })),
     {
       label: "Détacher l'examen",
       icon: <LinkOffIcon sx={{ fontSize: 18 }} />,

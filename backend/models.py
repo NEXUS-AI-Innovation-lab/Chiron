@@ -28,7 +28,10 @@ class Patient(Base):
     created_at = Column(DateTime, nullable=True, default=datetime.utcnow)
     updated_at = Column(DateTime, nullable=True, default=datetime.utcnow, onupdate=datetime.utcnow)
 
-    biopsies = relationship("Biopsy", back_populates="patient", cascade="all, delete")
+    # Ordre d'import : la première lame reste celle ouverte par défaut (US-043).
+    biopsies = relationship(
+        "Biopsy", back_populates="patient", cascade="all, delete", order_by="Biopsy.id"
+    )
     extractions = relationship("Extraction", back_populates="patient", cascade="all, delete")
     radiology_studies = relationship("RadiologyStudy", back_populates="patient", cascade="all, delete")
 

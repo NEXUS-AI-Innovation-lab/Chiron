@@ -340,6 +340,8 @@ export default function Viewer() {
       width: cropW,
       height: cropH,
       patient_folder: folderId,
+      // Lame ouverte : le dossier peut en porter plusieurs (US-043).
+      image_url: defaultDziFilename,
       patient_name: patientName,
       annotation_label: labelInput,
       extraction_id: extractionId,
@@ -1187,6 +1189,8 @@ export default function Viewer() {
       width: Math.round(shape.w || 0),
       height: Math.round(shape.h || 0),
       patient_folder: folderId,
+      // Lame ouverte : le dossier peut en porter plusieurs (US-043).
+      image_url: defaultDziFilename,
       patient_name: patientName,
       annotation_label: labelInput,
       extraction_id: extractionId,
