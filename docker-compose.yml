@@ -114,6 +114,26 @@ services:
       retries: 3
       start_period: 60s
 
+  # --- Modèle tumoral (Phikon-v2 + tête entraînée, US-090) ---
+  tumeur:
+    build: ./tumeur
+    container_name: p6_tumeur
+    ports:
+      - "7101:7100"
+    environment:
+      - PYTHONUNBUFFERED=1
+    volumes:
+      # L'encodeur Phikon-v2 (~1,2 Go) est téléchargé une fois puis gardé ici.
+      - hf_cache:/cache/huggingface
+    networks:
+      - app_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:7100/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
   # --- Frontend (React/Vite) ---
   frontend:
     build: ./frontend
@@ -172,6 +192,7 @@ volumes:
   garage_meta:
   garage_data:
   orthanc_data:
+  hf_cache:
 
 networks:
   app_network:

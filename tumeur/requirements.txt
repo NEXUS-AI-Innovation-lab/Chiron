@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+python-multipart
+# torch est installé depuis l'index CPU dans le Dockerfile (voir pip --index-url)
+torch
+transformers>=4.45
+safetensors
+Pillow
+numpy<2.0.0

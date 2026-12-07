@@ -1,9 +1,9 @@
 """Schémas des analyses IA en arrière-plan (US-131)."""
 
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, field_serializer
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
 
 class AnalysisRegion(BaseModel):
@@ -21,6 +21,16 @@ class AnalysisCreate(BaseModel):
     biopsy_id: int
     scope: str
     region: Optional[AnalysisRegion] = None
+
+
+class ZoneOpinion(BaseModel):
+    """Avis du praticien sur une zone suspecte (US-090).
+
+    « retenue » : ajoutée au compte rendu ; « faux_positif » : écartée ;
+    `null` retire l'avis.
+    """
+
+    avis: Optional[Literal["retenue", "faux_positif"]] = None
 
 
 class AnalysisJobSchema(BaseModel):
@@ -42,6 +52,18 @@ class AnalysisJobSchema(BaseModel):
     created_at: datetime
     started_at: Optional[datetime] = None
     finished_at: Optional[datetime] = None
+    # Fusionné dans les zones de `result` ; pas renvoyé tel quel.
+    zone_opinions: Optional[Dict[str, Any]] = Field(default=None, exclude=True)
+
+    @model_validator(mode="after")
+    def _avis_dans_les_zones(self):
+        """Chaque zone de la carte tumorale porte l'avis du praticien."""
+        carte = (self.result or {}).get("tumeur")
+        if carte and carte.get("zones"):
+            avis = self.zone_opinions or {}
+            zones = [{**zone, "avis": avis.get(zone.get("nom"))} for zone in carte["zones"]]
+            self.result = {**self.result, "tumeur": {**carte, "zones": zones}}
+        return self
 
     @field_serializer("created_at", "started_at", "finished_at")
     def _utc(self, value: Optional[datetime]) -> Optional[str]:

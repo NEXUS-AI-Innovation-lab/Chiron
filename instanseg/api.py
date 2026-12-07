@@ -60,6 +60,9 @@ class Instance(BaseModel):
     bbox: list[int]   # [y_min, x_min, y_max, x_max]
     # Contour simplifié [x0, y0, x1, y1, …], repère de l'image ; seulement si contours=true.
     contour: Optional[list[float]] = None
+    # Densité optique moyenne du noyau (1 - gris / 255) : la chromatine
+    # d'un noyau plus clair est plus faible. Seulement si contours=true.
+    intensity: Optional[float] = None
 
 class SegmentResult(BaseModel):
     model: str
@@ -126,8 +129,13 @@ def _outline(mask: np.ndarray, y0: int, x0: int) -> Optional[list[float]]:
     ]
 
 
-def _instances(labeled: np.ndarray, contours: bool = False) -> list[Instance]:
+def _instances(
+    labeled: np.ndarray, contours: bool = False, image: Optional[np.ndarray] = None
+) -> list[Instance]:
     # find_objects évite de parcourir toute l'image pour chaque noyau.
+    gris = None
+    if contours and image is not None and image.ndim == 3 and image.shape[:2] == labeled.shape:
+        gris = image[..., :3].astype(np.float32).mean(axis=2) / 255.0
     out = []
     for index, box in enumerate(ndimage.find_objects(labeled)):
         if box is None:
@@ -143,6 +151,7 @@ def _instances(labeled: np.ndarray, contours: bool = False) -> list[Instance]:
             centroid_y=round(float(ys.mean() + y0), 2),
             bbox=[y0, x0, box[0].stop, box[1].stop],
             contour=_outline(mask, y0, x0) if contours else None,
+            intensity=round(1.0 - float(gris[box][mask].mean()), 4) if gris is not None else None,
         ))
     return out
 
@@ -275,7 +284,7 @@ async def segment(
         labeled, elapsed = _run(arr, model, target, pixel_size)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    instances = _instances(labeled, contours)
+    instances = _instances(labeled, contours, arr)
     return SegmentResult(
         model=model, target=target,
         processing_time_s=round(elapsed, 3),

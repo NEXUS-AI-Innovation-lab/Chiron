@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 import database
 from routers.dependencies import require_user
-from schemas.analysis import AnalysisCreate, AnalysisJobSchema
+from schemas.analysis import AnalysisCreate, AnalysisJobSchema, ZoneOpinion
 from services import analysis_jobs
 from services.auth import CurrentUser
 
@@ -54,3 +54,19 @@ def cancel_analysis(
 ):
     """Annule l'analyse (réservé à celui qui l'a lancée)."""
     return analysis_jobs.cancel_job(db, job_id, user)
+
+
+@router.put("/analyses/{job_id}/zones/{zone}/avis")
+def set_zone_opinion(
+    job_id: int,
+    zone: str,
+    payload: ZoneOpinion,
+    db: Session = Depends(database.get_db),
+    user: CurrentUser = Depends(require_user),
+):
+    """Retient une zone suspecte au compte rendu, ou l'écarte comme faux positif.
+
+    Renvoie la zone seule : le résultat complet (contours des noyaux) pèse
+    plusieurs Mo.
+    """
+    return analysis_jobs.set_zone_opinion(db, job_id, zone, payload.avis, user)

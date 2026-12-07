@@ -55,3 +55,9 @@ ORTHANC_PASSWORD = os.getenv("ORTHANC_PASSWORD", "orthanc")
 
 # --- InstanSeg (micro-service IA) -------------------------------------------
 INSTANSEG_URL = os.getenv("INSTANSEG_URL", "http://instanseg:7000")
+
+# --- Modèle tumoral (micro-service IA, US-090) --------------------------------
+TUMEUR_URL = os.getenv("TUMEUR_URL", "http://tumeur:7100")
+# Pas de la carte de chaleur, en µm. Vide : la fenêtre du modèle (93 µm).
+# 31 µm reproduit la grille du notebook mais coûte 9 fois plus de calcul.
+TUMEUR_PAS_UM = float(os.getenv("TUMEUR_PAS_UM") or 0) or None

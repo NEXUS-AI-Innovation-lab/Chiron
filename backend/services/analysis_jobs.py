@@ -10,8 +10,10 @@ Déroulé : télécharger la lame, repérer le tissu sur une vignette, découper
 la zone (ou toute la lame) en tuiles de 1024 px, envoyer chaque tuile
 contenant du tissu à InstanSeg, et cumuler les noyaux détectés.
 
-Le résultat décrit des noyaux (nombre, densité, taille) : jamais une
-probabilité de cancer, qu'InstanSeg ne sait pas estimer.
+Le résultat décrit des noyaux (nombre, densité, taille), mesurés par
+InstanSeg. S'y ajoute la carte de chaleur du modèle tumoral (US-090) :
+une probabilité calibrée par case de tissu, issue d'un modèle de
+recherche, à usage non clinique.
 """
 
 import queue
@@ -28,6 +30,7 @@ import config
 import database
 import models
 from services import slide_processing
+from services.tumeur import CarteTumorale
 from services.auth import CurrentUser
 from services.biopsies import download_biopsy_source
 from services.errors import Conflict, Forbidden, InvalidInput, NotFound
@@ -138,6 +141,58 @@ def cancel_job(db: Session, job_id: int, user: CurrentUser) -> models.AnalysisJo
     return job
 
 
+def set_zone_opinion(
+    db: Session, job_id: int, nom: str, avis: Optional[str], user: CurrentUser
+) -> dict:
+    """Enregistre l'avis du praticien sur une zone de la carte tumorale.
+
+    L'avis est signé par l'utilisateur connecté : il trace qui a écarté ou
+    retenu une proposition du modèle. Il est rangé à part du résultat, que
+    ni la lecture ni l'écriture ne touchent : avec les contours des noyaux,
+    il pèse plusieurs Mo.
+
+    :returns: la zone, avec son avis.
+    """
+    import json
+
+    from sqlalchemy import func
+    from sqlalchemy.orm import defer
+    from sqlalchemy.orm.attributes import flag_modified
+
+    job = (
+        db.query(models.AnalysisJob)
+        .options(defer(models.AnalysisJob.result))
+        .filter(models.AnalysisJob.id == job_id)
+        .first()
+    )
+    if job is None:
+        raise NotFound("Analyse introuvable")
+    # Seules les zones sont extraites du résultat, par la base elle-même.
+    zones_json = (
+        db.query(func.json_extract_path_text(models.AnalysisJob.result, "tumeur", "zones"))
+        .filter(models.AnalysisJob.id == job_id)
+        .scalar()
+    )
+    zone = next((z for z in json.loads(zones_json or "[]") if z.get("nom") == nom), None)
+    if zone is None:
+        raise NotFound("Zone introuvable dans cette analyse")
+
+    avis_zones = dict(job.zone_opinions or {})
+    if avis is None:
+        avis_zones.pop(nom, None)
+    else:
+        avis_zones[nom] = {
+            "valeur": avis,
+            "par": user.display_name,
+            "par_id": user.id,
+            "le": datetime.utcnow().isoformat() + "Z",
+        }
+    job.zone_opinions = avis_zones
+    flag_modified(job, "zone_opinions")
+    db.commit()
+    return {**zone, "avis": avis_zones.get(nom)}
+
+
 # --- Fil d'exécution -----------------------------------------------------
 
 
@@ -196,8 +251,25 @@ def _progress(db: Session, job: models.AnalysisJob, percent: int, message: str) 
     db.commit()
 
 
+class _TransportRelance(httpx.HTTPTransport):
+    """Renvoie une fois la requête si le service a fermé la connexion réutilisée.
+
+    Entre deux tuiles, une connexion du pool peut rester inactive le temps
+    de l'autre modèle ; le service la ferme et la requête suivante échoue
+    sans réponse (« Server disconnected »). Les deux appels sont sans effet
+    de bord : les renvoyer est sûr.
+    """
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        try:
+            return super().handle_request(request)
+        except httpx.RemoteProtocolError:
+            return super().handle_request(request)
+
+
 def _segment(client: httpx.Client, png: bytes, pixel_size: Optional[float]) -> list:
-    """Noyaux d'une tuile : [(aire en px, contour [x0, y0, x1, y1…])], repère de la tuile."""
+    """Noyaux d'une tuile, repère de la tuile :
+    [(aire en px, contour [x0, y0, x1, y1…], centre x, centre y, intensité)]."""
     # labels=false : la matrice d'étiquettes (une valeur par pixel) pèse
     # plusieurs Mo par tuile et ne sert à rien ici.
     params = {"model": "brightfield_nuclei", "target": "nuclei", "contours": "true", "labels": "false"}
@@ -208,7 +280,13 @@ def _segment(client: httpx.Client, png: bytes, pixel_size: Optional[float]) -> l
     )
     response.raise_for_status()
     return [
-        (inst["area_px"], inst.get("contour") or [inst["centroid_x"], inst["centroid_y"]])
+        (
+            inst["area_px"],
+            inst.get("contour") or [inst["centroid_x"], inst["centroid_y"]],
+            inst["centroid_x"],
+            inst["centroid_y"],
+            inst.get("intensity"),
+        )
         for inst in response.json().get("instances", [])
     ]
 
@@ -246,24 +324,36 @@ def _run(job_id: int) -> None:
 
             image = slide_processing.ouvrir(source)
             grid, points, aires = [], [], []
+            # (centre x, centre y, aire px, intensité) de chaque noyau, repère
+            # de la lame : sert à expliquer les zones suspectes.
+            mesures = []
             total = len(liste)
-            with httpx.Client(base_url=config.INSTANSEG_URL, timeout=300.0) as client:
+            with httpx.Client(
+                base_url=config.INSTANSEG_URL, timeout=300.0, transport=_TransportRelance()
+            ) as client, httpx.Client(
+                base_url=config.TUMEUR_URL, timeout=600.0, transport=_TransportRelance()
+            ) as client_tumeur:
+                carte, indisponible = CarteTumorale.ouvrir(client_tumeur, (x, y), pixel_size)
                 for index, (tx, ty, tl, th) in enumerate(liste):
                     _progress(
                         db, job, 5 + int(94 * index / max(total, 1)),
                         f"Analyse des tuiles ({index + 1} sur {total})",
                     )
                     noyaux = _segment(client, slide_processing.tuile_png(image, tx, ty, tl, th), pixel_size)
+                    if carte is not None:
+                        carte.evaluer_tuile(image, tx, ty, tl, th, slide_processing.region_png_bordee)
                     grid.append({"x": tx, "y": ty, "w": tl, "h": th, "count": len(noyaux)})
-                    aires.extend(aire for aire, _c in noyaux)
+                    aires.extend(noyau[0] for noyau in noyaux)
+                    mesures.extend((tx + cx, ty + cy, aire, inten) for aire, _c, cx, cy, inten in noyaux)
                     if len(points) <= MAX_POINTS:
                         # Contours ramenés dans le repère de la lame.
                         points.extend(
                             [round(v + (tx if i % 2 == 0 else ty)) for i, v in enumerate(contour)]
-                            for _a, contour in noyaux
+                            for _a, contour, *_reste in noyaux
                         )
 
             job.result = _bilan(job.scope, (x, y, w, h), grid, points, aires, pixel_size, total)
+            job.result["tumeur"] = carte.bilan(mesures) if carte is not None else {"erreur": indisponible}
             job.status = TERMINEE
             job.percent = 100
             job.message = "Terminée"

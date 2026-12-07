@@ -29,6 +29,8 @@ export interface UseAnalysisResult {
   error: string | null;
   start: (scope: AnalysisScope, region: AnalysisRegion | null) => Promise<void>;
   cancel: () => Promise<void>;
+  /** Remplace l'analyse affichée (après un avis sur une zone, par exemple). */
+  replace: (job: AnalysisJob) => void;
 }
 
 const detail = (cause: unknown, fallback: string) =>
@@ -98,5 +100,10 @@ export function useAnalysis(patientId: number | null, biopsyId: number | null): 
     }
   }, [job, biopsyId]);
 
-  return { job, busy, error, start, cancel };
+  const replace = useCallback(
+    (fresh: AnalysisJob) => setEntry({ biopsyId: fresh.biopsy_id, job: fresh }),
+    [],
+  );
+
+  return { job, busy, error, start, cancel, replace };
 }

@@ -129,8 +129,19 @@ de la région sélectionnée, bornée à 1500 × 1500 pixels. Il restitue les
 contours, superposés à la lame, ainsi que trois indicateurs : densité
 cellulaire, taille moyenne des noyaux et indice de pléomorphisme.
 
-Ces valeurs sont une **aide à la lecture**. Le diagnostic reste posé par le
-praticien, qui seul valide l'étape correspondante.
+Le service **tumeur** ajoute une carte de chaleur : l'encodeur Phikon-v2
+(owkin/phikon-v2) et une tête entraînée sur PCam, CRC-VAL-HE-7K et PanNuke
+donnent à chaque case de tissu de 93 µm une probabilité calibrée et une
+incertitude. Les cases contiguës au-dessus du seuil forment des zones
+suspectes nommées A, B, C…, marquées « à vérifier » quand les cinq modèles
+de l'ensemble divergent. L'encodeur (1,2 Go) est téléchargé au premier
+appel puis gardé dans le volume `hf_cache`. Sur CPU, compter environ 20 s
+par tuile de 1024 px (noyaux et carte) ; le pas de la carte se règle avec
+`TUMEUR_PAS_UM`.
+
+Ces valeurs sont une **aide à la lecture** issue de modèles de recherche,
+à usage non clinique. Le diagnostic reste posé par le praticien, qui seul
+valide l'étape correspondante.
 
 ### Compte rendu protocolaire
 
@@ -279,6 +290,7 @@ flowchart TB
     end
 
     IA["<b>InstanSeg</b> :7000<br/>PyTorch"]
+    TU["<b>tumeur</b> :7100<br/>Phikon-v2 + tête"]
     OLGA["<b>OLGA</b> :9091<br/>service externe<br/>définition des formulaires"]
     SEED["image_seeder<br/>tuiles + données initiales"]
 
@@ -289,13 +301,14 @@ flowchart TB
     BE --> ORTHANC
     BE --> DZI
     BE --> IA
+    BE --> TU
     SEED --> GARAGE
     SEED --> DZI
     SEED --> PG
 ```
 
-Huit conteneurs : `postgres`, `garage`, `garage_init` (initialisation, une
-fois), `orthanc`, `backend`, `instanseg`, `frontend`, `image_seeder`. Le
+Neuf conteneurs : `postgres`, `garage`, `garage_init` (initialisation, une
+fois), `orthanc`, `backend`, `instanseg`, `tumeur`, `frontend`, `image_seeder`. Le
 stockage objet est détaillé dans [docs/15-stockage-garage.md](docs/15-stockage-garage.md).
 
 ### Choix structurants
@@ -569,6 +582,7 @@ frontend/src/
 └── (frontend/scripts/)     Régénération des instantanés — hors de src/
 
 instanseg/                  Micro-service de segmentation
+tumeur/                     Micro-service du modèle tumoral (carte de chaleur)
 docs/                       Documentation de prise en main (14 chapitres)
 docs/maquettes/             Planches Figma de la refonte
 docker-compose.yml          Orchestration des sept conteneurs
