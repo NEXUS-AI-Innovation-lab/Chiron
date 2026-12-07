@@ -1,38 +1,55 @@
+# La base de données et les comptes utilisateurs sont fournis par SUPABASE,
+# lancé À CÔTÉ de cette pile avec la CLI : `supabase start` (dossier supabase/).
+# Il doit tourner AVANT `docker compose up`. Voir docs/16-supabase.md.
+#
+# Les conteneurs le joignent par host.docker.internal (ports 563xx publiés
+# par Supabase sur la machine hôte) ; le navigateur, par localhost.
+#
+# PROJET SUPABASE HÉBERGÉ : copier .env.example en .env (ignoré par git) et le
+# remplir. Chaque variable ${NOM:-valeur} ci-dessous prend alors la valeur du
+# .env ; sans .env, c'est la valeur locale. Plus besoin de `supabase start`.
+
 services:
-  # --- Database ---
-  postgres:
-    image: postgres:15
-    container_name: p6_postgres
-    environment:
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
-      POSTGRES_DB: p6_db
+
+  # --- Stockage objet des lames (Garage, compatible S3) ---
+  # Remplace MinIO. Configuration : garage/garage.toml. Les secrets ci-dessous
+  # sont des valeurs de DÉVELOPPEMENT, à remplacer en déploiement.
+  garage:
+    image: dxflrs/garage:v2.5.0
+    container_name: p6_garage
+    hostname: garage
     ports:
-      - "5432:5432"
+      - "3900:3900"   # API S3 (celle qu'utilisent le backend et le seeder)
+      - "3903:3903"   # API d'administration (jeton GARAGE_ADMIN_TOKEN)
+    environment:
+      GARAGE_RPC_SECRET: acc5b7176114a07717dfc817f4e2fea4f449567b5437f75fd5a5f7f593e247eb
+      GARAGE_ADMIN_TOKEN: e9fa5a405b6f343b8f6db6fdd3043cd75e2f07997317e9c1
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - ./garage/garage.toml:/etc/garage.toml:ro
+      - garage_meta:/var/lib/garage/meta
+      - garage_data:/var/lib/garage/data
     networks:
       - app_network
 
-  # --- Object Storage Imagerie (MinIO) ---
-  minio:
-      # MinIO ne publie plus d'images Docker depuis fin 2025 : fork communautaire compatible
-      image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
-      container_name: p6_minio
-      hostname: minio
-      ports:
-        - "9000:9000"
-        - "9001:9001"
-      environment:
-        MINIO_ROOT_USER: minioadmin
-        MINIO_ROOT_PASSWORD: minioadmin
-      volumes:
-        - minio_data:/data
-      command: server /data --console-address ":9001"
-      networks:
-        app_network:
-          aliases:
-            - minio
+  # --- Initialisation de Garage (s'exécute puis s'arrête) ---
+  # Un Garage neuf n'a ni disposition, ni clé, ni bucket : ce conteneur les
+  # crée (idempotent), avant que le backend et le seeder démarrent.
+  garage_init:
+    image: python:3.12-alpine
+    container_name: p6_garage_init
+    command: python /garage/init_garage.py
+    environment:
+      GARAGE_ADMIN_URL: http://garage:3903
+      GARAGE_ADMIN_TOKEN: e9fa5a405b6f343b8f6db6fdd3043cd75e2f07997317e9c1
+      S3_ACCESS_KEY: GK7f5b9f737e5d1f5b2d907639
+      S3_SECRET_KEY: baa7d18ca1d495315d4bf859e05dd3a3f2898ccff58f634c7f309f1764c47939
+      S3_BUCKET: biopsie
+    volumes:
+      - ./garage:/garage:ro
+    depends_on:
+      - garage
+    networks:
+      - app_network
 
   # --- PACS Radiologie (Orthanc) ---
   orthanc:
@@ -59,14 +76,22 @@ services:
     ports:
       - "8002:8002"
     environment:
-      - DATABASE_URL=postgresql://user:password@p6_postgres:5432/p6_db
-      - MINIO_ENDPOINT=minio:9000
-      - MINIO_ACCESS_KEY=minioadmin
-      - MINIO_SECRET_KEY=minioadmin
-      - MINIO_BUCKET_NAME=biopsie
+      - DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@host.docker.internal:56322/postgres}
+      - S3_ENDPOINT=http://garage:3900
+      - S3_REGION=garage
+      - S3_ACCESS_KEY=GK7f5b9f737e5d1f5b2d907639
+      - S3_SECRET_KEY=baa7d18ca1d495315d4bf859e05dd3a3f2898ccff58f634c7f309f1764c47939
+      - S3_BUCKET=biopsie
+      # Vérification des jetons Supabase : clé publique (JWKS) et émetteur.
+      - SUPABASE_URL=${SUPABASE_URL:-http://host.docker.internal:56321}
+      - SUPABASE_JWT_ISSUER=${SUPABASE_JWT_ISSUER:-http://127.0.0.1:56321/auth/v1}
+    extra_hosts:
+      # Sous Linux, host.docker.internal n'existe pas par défaut.
+      - "host.docker.internal:host-gateway"
     depends_on:
-      - postgres
-      - minio
+      # Attend que la clé et le bucket existent dans Garage.
+      garage_init:
+        condition: service_completed_successfully
     networks:
       - app_network
 
@@ -104,6 +129,10 @@ services:
       # NAVIGATEUR, pas par le conteneur : d'où localhost et non un nom de
       # service Docker. OLGA vit dans sa propre stack (olga-designer-admin-backend).
       - VITE_OLGA_API_URL=http://localhost:9091
+      # Supabase Auth, appelé par le NAVIGATEUR. La clé « publishable » est
+      # publique par nature (ex-clé anon) : elle ne donne accès à aucune donnée.
+      - VITE_SUPABASE_URL=${VITE_SUPABASE_URL:-http://127.0.0.1:56321}
+      - VITE_SUPABASE_PUBLISHABLE_KEY=${VITE_SUPABASE_PUBLISHABLE_KEY:-sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH}
     networks:
       - app_network
 
@@ -114,16 +143,34 @@ services:
     command: python seed_images.py
     volumes:
       - ./backend:/app
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@host.docker.internal:56322/postgres}
+      - S3_ENDPOINT=http://garage:3900
+      - S3_REGION=garage
+      - S3_ACCESS_KEY=GK7f5b9f737e5d1f5b2d907639
+      - S3_SECRET_KEY=baa7d18ca1d495315d4bf859e05dd3a3f2898ccff58f634c7f309f1764c47939
+      - S3_BUCKET=biopsie
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
-      - backend
-      - orthanc
-      - minio
+      backend:
+        condition: service_started
+      orthanc:
+        condition: service_started
+      garage_init:
+        condition: service_completed_successfully
     networks:
       - app_network
 
 volumes:
+  # Ancien volume PostgreSQL : plus utilisé (la base est dans Supabase),
+  # conservé pour pouvoir migrer ses données (voir docs/16-supabase.md).
   postgres_data:
+  # Ancien volume MinIO : plus utilisé par la pile, conservé pour pouvoir
+  # migrer ses objets vers Garage (voir docs/15-stockage-garage.md).
   minio_data:
+  garage_meta:
+  garage_data:
   orthanc_data:
 
 networks:
