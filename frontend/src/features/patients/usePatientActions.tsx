@@ -1,7 +1,7 @@
 /**
  * Actions d'un dossier patient, communes à la vue cartes et à la vue tableau
  * (stories US-033 et US-026) : ouverture de la lame, de l'examen ou d'un
- * dossier d'analyse, import, suppressions confirmées.
+ * zones exportées, import, suppressions confirmées.
  *
  * Renvoie l'action principale (celle qui fait avancer le dossier), les
  * entrées du menu « … », le message d'erreur éventuel et les modales à
@@ -39,12 +39,14 @@ import type { ActionItem } from '../../components/ui/ActionMenu';
 import ReviewerDialog from '../../components/ReviewerDialog';
 import { slideCount, slideName } from './patientStatus';
 
+/** Zone exportée d'une lame (US-132). */
 interface Extraction {
   id: number;
   filename: string;
   roi: { x: number; y: number; w: number; h: number };
-  status?: string;
+  biopsy_id?: number | null;
   owner?: string;
+  owner_id?: string | null;
 }
 
 export interface PatientActionsOptions {
@@ -73,7 +75,9 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
     action: () => Promise<void>;
   } | null>(null);
 
-  const doctorName = localStorage.getItem("biopsie_user") || "Dr. Non assigné";
+  /** Zone exportée par l'utilisateur connecté : lui seul peut la supprimer. */
+  const isMyZone = (zone: Extraction) =>
+    zone.owner_id ? zone.owner_id === profile?.id : zone.owner === profile?.displayName;
 
 
   useEffect(() => {
@@ -94,8 +98,8 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
 
   const supprimerExtraction = (id: number) =>
     demanderConfirmation(
-      "Supprimer ce dossier d'analyse ?",
-      'Son image extraite, ses annotations et son avancement seront perdus.',
+      'Supprimer cette zone exportée ?',
+      'Son image sera effacée. La lame, ses tracés et le compte rendu ne changent pas.',
       'Supprimer',
       () => executerSuppressionExtraction(id),
     );
@@ -103,7 +107,7 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
   const executerSuppressionExtraction = async (id: number) => {
     try {
         const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8002';
-        const res = await apiFetch(`${apiUrl}/extractions/${id}?username=${encodeURIComponent(doctorName)}`, {
+        const res = await apiFetch(`${apiUrl}/extractions/${id}`, {
             method: 'DELETE'
         });
 
@@ -126,14 +130,16 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
    * exportée s'ouvre sur sa lame, recadrée sur la zone.
    */
   const openViewer = (extractionData?: Extraction) => {
-    if (!mainBiopsy) return;
-    navigate(`/viewer?url=${encodeURIComponent(mainBiopsy.image_url)}`, {
+    const slide =
+      patient.biopsies?.find((biopsy) => biopsy.id === extractionData?.biopsy_id) ?? mainBiopsy;
+    if (!slide) return;
+    navigate(`/viewer?url=${encodeURIComponent(slide.image_url)}`, {
         state: {
             patientId: patient.id,
             patientName: patient.name,
             folderId: patient.folder_id,
-            biopsyId: mainBiopsy.id,
-            image_url: mainBiopsy.image_url,
+            biopsyId: slide.id,
+            image_url: slide.image_url,
             roi: extractionData ? extractionData.roi : null,
         }
     });
@@ -322,7 +328,7 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
       disabled: !study,
     },
     {
-      label: `Dossiers d'analyse (${extractions.length})`,
+      label: `Zones exportées (${extractions.length})`,
       icon: <DescriptionOutlinedIcon sx={{ fontSize: 18 }} />,
       onSelect: () => setShowModal(true),
       disabled: extractions.length === 0,
@@ -407,13 +413,13 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
         />
       )}
 
-      {/* ---------- Modale : choix du dossier d'analyse ---------- */}
+      {/* ---------- Modale : zones exportées (US-132) ---------- */}
       {showModal && (
         <div className="wg-modal-backdrop" role="dialog" aria-modal="true">
           <div className="wg-modal max-w-md">
             <div className="wg-modal-head">
               <div className="min-w-0">
-                <h4 className="wg-modal-title">Dossiers d'analyse</h4>
+                <h4 className="wg-modal-title">Zones exportées</h4>
                 <p className="truncate text-[13px] text-muted">{patient.name}</p>
               </div>
               <button
@@ -437,7 +443,7 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
                     type="button"
                     onClick={() => openViewer(file)}
                     className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                    title="Ouvrir ce dossier d'analyse"
+                    title="Ouvrir la lame sur cette zone"
                   >
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-raised text-muted">
                       <DescriptionOutlinedIcon fontSize="small" />
@@ -447,20 +453,20 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
                         {file.filename}
                       </span>
                       <span className="flex items-baseline gap-2 truncate text-xs text-muted">
-                        <span className="truncate">Créé par {file.owner || "un auteur inconnu"}</span>
+                        <span className="truncate">Exportée par {file.owner || "un auteur inconnu"}</span>
                         <span className="wg-id shrink-0 text-faint">#{file.id}</span>
                       </span>
                     </span>
                   </button>
 
-                  {/* Seul le propriétaire peut supprimer son dossier : c'est la
+                  {/* Seul l'auteur peut supprimer sa zone : c'est la
                       règle de collaboration appliquée par le backend. */}
-                  {file.owner === doctorName && (
+                  {isMyZone(file) && (
                     <button
                       onClick={(e) => { e.stopPropagation(); supprimerExtraction(file.id); }}
                       className="wg-btn wg-btn-danger-quiet wg-btn-icon wg-btn-sm"
-                      title="Supprimer mon dossier d'analyse"
-                      aria-label="Supprimer mon dossier d'analyse"
+                      title="Supprimer ma zone exportée"
+                      aria-label="Supprimer ma zone exportée"
                     >
                       <DeleteOutlineIcon fontSize="small" />
                     </button>

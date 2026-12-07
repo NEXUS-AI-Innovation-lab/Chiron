@@ -32,6 +32,7 @@ import { useAuth } from "../features/auth/authContext";
 import AnalysisCard from "../features/analysis/AnalysisCard";
 import { isActive, type AnalysisScope } from "../features/analysis/analysisApi";
 import { useAnalysis } from "../features/analysis/useAnalysis";
+import ZonesCard, { type ExportedZone } from "../features/zones/ZonesCard";
 import { apiFetch } from "../services/http";
 import type { Biopsy } from "../services/api";
 
@@ -187,6 +188,8 @@ export default function Viewer() {
         navigatorHeight: "128px",
         navigatorBackground: "#0c1117",
         navigatorOpacity: 1,
+        // Sinon la mini-carte reste cachée tant que la souris n'a pas survolé la lame.
+        navigatorAutoFade: false,
         navigatorBorderColor: "transparent",
         navigatorDisplayRegionColor: "#10b981",
         // Nos propres boutons de zoom et de deplacement remplacent ceux
@@ -397,6 +400,8 @@ export default function Viewer() {
     }
 
     if (currentTool !== "move") return;
+    // Sans cela, le calque parent reçoit le clic et efface la sélection.
+    e.stopPropagation();
     if (!isMine(shapes[index])) return;
 
     if (shapes[index].type !== "text") {
@@ -1071,6 +1076,7 @@ export default function Viewer() {
     const viewport = viewerRef.current?.viewport;
     const center = viewport?.getCenter();
     setSelectedShapeIndex(null);
+    setDrawingSave("idle");
     navigate(`/viewer?url=${encodeURIComponent(next.image_url)}`, {
       replace: true,
       state: {
@@ -1081,6 +1087,37 @@ export default function Viewer() {
         view: viewport && center ? { zoom: viewport.getZoom(), x: center.x, y: center.y } : null,
       },
     });
+  };
+
+  // --- ZONES EXPORTÉES (US-132) ---
+  // L'export part du rectangle sélectionné, quel que soit son sens de tracé.
+  const selected = selectedShapeIndex !== null ? shapes[selectedShapeIndex] : null;
+  const selection =
+    selected && selected.type === "rect" && selected.w && selected.h
+      ? {
+          x: Math.round(Math.min(selected.x, selected.x + selected.w)),
+          y: Math.round(Math.min(selected.y, selected.y + selected.h)),
+          width: Math.round(Math.abs(selected.w)),
+          height: Math.round(Math.abs(selected.h)),
+        }
+      : null;
+
+  /** Recadre la lame sur une zone exportée, en changeant de lame si besoin. */
+  const openZone = (zone: ExportedZone) => {
+    const other = zone.biopsy_id && zone.biopsy_id !== biopsyId
+      ? slides.find((slide) => slide.id === zone.biopsy_id)
+      : null;
+    if (other) {
+      navigate(`/viewer?url=${encodeURIComponent(other.image_url)}`, {
+        replace: true,
+        state: { ...location.state, biopsyId: other.id, image_url: other.image_url, roi: zone.roi, view: null },
+      });
+      return;
+    }
+    const viewer = viewerRef.current;
+    if (!viewer) return;
+    const { x, y, w, h } = zone.roi;
+    viewer.viewport.fitBounds(viewer.viewport.imageToViewportRectangle(x, y, w, h));
   };
 
   // --- TRACÉS DE LA LAME (US-130) ---
@@ -1544,6 +1581,15 @@ export default function Viewer() {
               mine={Boolean(aiJob && profile && aiJob.created_by_id === profile.id)}
               onStart={startAnalysis}
               onCancel={() => void analysis.cancel()}
+            />
+
+            <ZonesCard
+              patientId={patientId}
+              folderId={folderId}
+              biopsyId={biopsyId}
+              selection={selection}
+              me={profile ? { id: profile.id, displayName: profile.displayName } : null}
+              onOpen={openZone}
             />
 
             {workflow.error && (

@@ -113,7 +113,10 @@ class Extraction(Base):
     h = Column(Integer, default=0)
     created_at = Column(DateTime, default=datetime.utcnow)
 
-    owner = Column(String, nullable=True) 
+    owner = Column(String, nullable=True)
+    # Zone exportée (US-132) : lame d'origine et `sub` Supabase de l'auteur.
+    biopsy_id = Column(Integer, ForeignKey("biopsies.id", ondelete="SET NULL"), nullable=True)
+    owner_id = Column(String, nullable=True)
 
     # Formulaire Médical
     prelevement_type = Column(String, nullable=True)
