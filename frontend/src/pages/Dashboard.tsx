@@ -21,6 +21,14 @@ import PatientTable from '../components/PatientTable';
 import { useStoredState } from '../features/patients/useStoredState';
 import { matchesQuery } from '../features/patients/search';
 import SearchField from '../components/ui/SearchField';
+import QueueFilters from '../features/patients/QueueFilters';
+import {
+  STATUS_FILTER_IDS,
+  STATUS_FILTERS,
+  matchesReviewer,
+  matchesStatus,
+  type StatusFilter,
+} from '../features/patients/filters';
 import IndicatorStrip from '../features/patients/IndicatorStrip';
 import { indicatorsOf } from '../features/patients/indicators';
 import { useAuth } from '../features/auth/authContext';
@@ -57,16 +65,38 @@ export default function Dashboard() {
   const [query, setQuery] = useState('');
   const indicators = useMemo(() => indicatorsOf(patients), [patients]);
   // Les indicateurs comptent toute la file ; la recherche ne filtre que la liste.
-  const [urgentOnly, setUrgentOnly] = useState(false);
-  const urgentCount = patients.filter((patient) => patient.urgent).length;
+  // Filtres (US-022), retenus d'une visite à l'autre comme la vue.
+  const [status, setStatus] = useStoredState<StatusFilter>('chiron_filtre_statut', 'tous', STATUS_FILTER_IDS);
+  const [reviewer, setReviewer] = useState('tous');
+  const myId = profile?.id;
+
+  // Les compteurs des pastilles tiennent compte de la recherche et du
+  // relecteur : ils annoncent ce que montrera un clic.
+  const narrowed = useMemo(
+    () => patients.filter((patient) => matchesQuery(patient, query) && matchesReviewer(patient, reviewer, myId)),
+    [patients, query, reviewer, myId],
+  );
+  const counts = useMemo(
+    () =>
+      Object.fromEntries(
+        STATUS_FILTERS.map((filter) => [filter.id, narrowed.filter((patient) => matchesStatus(patient, filter.id)).length]),
+      ) as Record<StatusFilter, number>,
+    [narrowed],
+  );
   // Urgents en tête (US-024), puis l'ordre de la file. Le tri est stable.
   const visible = useMemo(
     () =>
-      patients
-        .filter((patient) => matchesQuery(patient, query) && (!urgentOnly || patient.urgent))
+      narrowed
+        .filter((patient) => matchesStatus(patient, status))
         .sort((a, b) => Number(Boolean(b.urgent)) - Number(Boolean(a.urgent))),
-    [patients, query, urgentOnly],
+    [narrowed, status],
   );
+  const filtersActive = status !== 'tous' || reviewer !== 'tous';
+  const clearAll = () => {
+    setQuery('');
+    setStatus('tous');
+    setReviewer('tous');
+  };
 
   const handlePatientCreated = (patient: Patient) => {
     setPatients((current) => [...current, patient]);
@@ -93,6 +123,31 @@ export default function Dashboard() {
       setPatients((current) => current.map((patient) => (patient.id === updated.id ? updated : patient))),
   };
 
+  // Actions de la file, dans l'en-tête des deux vues. Sur le bandeau sombre,
+  // l'import prend un contour clair pour rester lisible.
+  const headerActions = (onHero: boolean) => (
+    <div className="flex flex-wrap items-center gap-3">
+      <button
+        onClick={() => setUploadFor(true)}
+        className={
+          onHero
+            ? 'wg-btn wg-btn-lg border border-white/30 text-hero-ink hover:bg-white/10'
+            : 'wg-btn wg-btn-outline wg-btn-lg'
+        }
+        title="Importer une lame ou un examen radiologique"
+      >
+        <CloudUploadOutlinedIcon fontSize="small" /> Importer une imagerie
+      </button>
+      <button
+        onClick={() => setShowAddPatient(true)}
+        className="wg-btn wg-btn-primary wg-btn-lg"
+        title="Créer un dossier patient"
+      >
+        <AddIcon fontSize="small" /> Nouveau patient
+      </button>
+    </div>
+  );
+
   return (
     <AppShell>
       {view === 'cartes' ? (
@@ -109,7 +164,10 @@ export default function Dashboard() {
             </div>
             <p className="text-[15px] font-semibold text-hero-muted">{today}</p>
           </div>
-          <SearchField value={query} onChange={setQuery} className="mt-6 max-w-[560px]" />
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            <SearchField value={query} onChange={setQuery} className="w-full max-w-[560px]" />
+            {headerActions(true)}
+          </div>
         </div>
       </section>
       ) : (
@@ -121,22 +179,25 @@ export default function Dashboard() {
               {patients.length} dossier{patients.length > 1 ? 's' : ''} · {subtitle}
             </p>
           </div>
-          <SearchField value={query} onChange={setQuery} className="w-full max-w-[440px]" />
+          <div className="flex flex-wrap items-center gap-3">
+            <SearchField value={query} onChange={setQuery} className="w-[440px] max-w-full" />
+            {headerActions(false)}
+          </div>
         </header>
       )}
 
       {/* ---------- Barre d'actions ---------- */}
       <div className="mb-5 flex flex-wrap items-center justify-end gap-3">
-        <div className="mr-auto flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="wg-filter"
-            aria-pressed={urgentOnly}
-            onClick={() => setUrgentOnly((value) => !value)}
-          >
-            Urgents <span className="wg-filter-count">{urgentCount}</span>
-          </button>
-        </div>
+        <QueueFilters
+          status={status}
+          onStatus={setStatus}
+          counts={counts}
+          reviewer={reviewer}
+          onReviewer={setReviewer}
+          myId={myId}
+          filtered={filtersActive || query.trim() !== ''}
+          onClear={clearAll}
+        />
         <div className="wg-segmented" role="group" aria-label="Affichage de la file">
           <button type="button" aria-pressed={view === 'cartes'} onClick={() => setView('cartes')}>
             <GridViewIcon sx={{ fontSize: 16 }} /> Cartes
@@ -145,20 +206,6 @@ export default function Dashboard() {
             <FormatListBulletedIcon sx={{ fontSize: 16 }} /> Tableau
           </button>
         </div>
-        <button
-          onClick={() => setUploadFor(true)}
-          className="wg-btn wg-btn-outline wg-btn-lg"
-          title="Importer une lame ou un examen radiologique"
-        >
-          <CloudUploadOutlinedIcon fontSize="small" /> Importer une imagerie
-        </button>
-        <button
-          onClick={() => setShowAddPatient(true)}
-          className="wg-btn wg-btn-primary wg-btn-lg"
-          title="Créer un dossier patient"
-        >
-          <AddIcon fontSize="small" /> Nouveau patient
-        </button>
       </div>
 
       {loading ? (
@@ -186,22 +233,17 @@ export default function Dashboard() {
             <div className="wg-card p-12 text-center" role="status">
               <SearchOffIcon sx={{ fontSize: 32 }} className="mb-2 text-faint" />
               <p className="mb-1 text-[15px] font-semibold text-ink">
-                {query.trim() ? `Aucun dossier ne correspond à « ${query.trim()} »` : 'Aucun dossier urgent'}
-                {query.trim() && urgentOnly ? ' parmi les urgents' : ''}
+                {query.trim()
+                  ? `Aucun dossier ne correspond à « ${query.trim()} »${filtersActive ? ' avec ces filtres' : ''}`
+                  : 'Aucun dossier ne correspond à ces filtres'}
               </p>
               <p className="mx-auto mb-5 text-[13px] text-muted">
                 {query.trim()
                   ? 'Vérifiez l’orthographe, ou cherchez par numéro de dossier (P-0042).'
-                  : 'Aucun dossier de la file n’est signalé urgent.'}
+                  : 'Élargissez le statut ou le relecteur pour retrouver vos dossiers.'}
               </p>
-              <button
-                onClick={() => {
-                  setQuery('');
-                  setUrgentOnly(false);
-                }}
-                className="wg-btn wg-btn-secondary"
-              >
-                {urgentOnly && !query.trim() ? 'Afficher toute la file' : 'Effacer la recherche'}
+              <button onClick={clearAll} className="wg-btn wg-btn-secondary">
+                {query.trim() && !filtersActive ? 'Effacer la recherche' : 'Afficher toute la file'}
               </button>
             </div>
           ) : view === 'tableau' ? (
