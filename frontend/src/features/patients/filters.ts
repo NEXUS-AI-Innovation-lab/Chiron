@@ -5,12 +5,13 @@
 
 import type { Patient } from "../../services/api";
 
-export type StatusFilter = "tous" | "a_demarrer" | "en_cours" | "valides" | "urgents";
+export type StatusFilter = "tous" | "a_demarrer" | "en_cours" | "avis" | "valides" | "urgents";
 
 export const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
   { id: "tous", label: "Tous" },
   { id: "a_demarrer", label: "À démarrer" },
   { id: "en_cours", label: "En cours" },
+  { id: "avis", label: "Avis attendus" },
   { id: "valides", label: "Validés" },
   { id: "urgents", label: "Urgents" },
 ];
@@ -24,6 +25,8 @@ export function matchesStatus(patient: Patient, filter: StatusFilter): boolean {
       return !progress?.step;
     case "en_cours":
       return Boolean(progress?.step) && !progress?.completed;
+    case "avis":
+      return patient.review_status === "en_attente";
     case "valides":
       return Boolean(progress?.completed);
     case "urgents":

@@ -20,6 +20,9 @@ class Patient(Base):
     # Praticien chargé de relire le dossier (US-127). Vide : « Non assigné ».
     reviewer_id = Column(String, ForeignKey("practitioners.id", ondelete="SET NULL"), nullable=True)
     reviewer = relationship("Practitioner")
+    # Demande d'avis au relecteur (US-100) : None, "en_attente" ou "rendu".
+    review_status = Column(String, nullable=True)
+    review_requested_at = Column(DateTime, nullable=True)
     # Dates de suivi (US-028). Vides pour les dossiers créés avant leur ajout :
     # mieux vaut « activité inconnue » qu'une date inventée.
     created_at = Column(DateTime, nullable=True, default=datetime.utcnow)

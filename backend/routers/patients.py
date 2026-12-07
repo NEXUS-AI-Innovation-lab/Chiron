@@ -6,7 +6,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends
 from sqlalchemy.orm import Session
 
 import database
-from schemas.patients import PatientCreate, PatientSchema, PatientUpdate
+from routers.dependencies import require_user
+from schemas.patients import PatientCreate, PatientSchema, PatientUpdate, ReviewRequest
+from services.auth import CurrentUser
 from services import patients, tile_cleanup
 
 router = APIRouter(tags=["patients"])
@@ -26,6 +28,27 @@ def create_patient(payload: PatientCreate, db: Session = Depends(database.get_db
 def update_patient(patient_id: int, payload: PatientUpdate, db: Session = Depends(database.get_db)):
     """Modifie un dossier : signaler ou retirer l'urgence (US-024)."""
     return patients.update_patient(db, patient_id, payload)
+
+
+@router.post("/patients/{patient_id}/avis", response_model=PatientSchema)
+def request_review(
+    patient_id: int,
+    payload: ReviewRequest,
+    db: Session = Depends(database.get_db),
+    user: CurrentUser = Depends(require_user),
+):
+    """Demande l'avis d'un confrère sur le dossier (US-100)."""
+    return patients.request_review(db, patient_id, payload.reviewer_id, user)
+
+
+@router.post("/patients/{patient_id}/avis/rendu", response_model=PatientSchema)
+def mark_review_given(
+    patient_id: int,
+    db: Session = Depends(database.get_db),
+    user: CurrentUser = Depends(require_user),
+):
+    """Le relecteur sollicité indique qu'il a rendu son avis (US-100)."""
+    return patients.mark_review_given(db, patient_id, user)
 
 
 @router.delete("/patients/{patient_id}")

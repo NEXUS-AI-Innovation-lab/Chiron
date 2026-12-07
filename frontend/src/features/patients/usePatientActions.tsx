@@ -20,9 +20,20 @@ import LinkOffIcon from '@mui/icons-material/LinkOff';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import PriorityHighIcon from '@mui/icons-material/PriorityHigh';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
+import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
+import TaskAltIcon from '@mui/icons-material/TaskAlt';
 import axios from 'axios';
 
-import { deleteBiopsy, deletePatient, deleteRadiologyStudy, updatePatient, type Patient } from '../../services/api';
+import {
+  deleteBiopsy,
+  deletePatient,
+  deleteRadiologyStudy,
+  markReviewGiven,
+  requestReview,
+  updatePatient,
+  type Patient,
+} from '../../services/api';
+import { useAuth } from '../auth/authContext';
 import { apiFetch } from '../../services/http';
 import type { ActionItem } from '../../components/ui/ActionMenu';
 import ReviewerDialog from '../../components/ReviewerDialog';
@@ -46,13 +57,15 @@ export interface PatientActionsOptions {
 
 export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpdated }: PatientActionsOptions) {
   const navigate = useNavigate();
+  const { profile } = useAuth();
 
   const [extractions, setExtractions] = useState<Extraction[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [hasExtractions, setHasExtractions] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [showReviewer, setShowReviewer] = useState(false);
+  // Choix du relecteur : « relecteur » (US-127) ou demande d'avis (US-100).
+  const [reviewerMode, setReviewerMode] = useState<'relecteur' | 'avis' | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<{
     titre: string;
@@ -254,14 +267,33 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
 
   const enregistrerRelecteur = async (reviewerId: string | null) => {
     setErreur(null);
+    const asking = reviewerMode === 'avis';
     try {
-      onUpdated?.(await updatePatient(patient.id, { reviewer_id: reviewerId }));
-      setShowReviewer(false);
+      const updated =
+        asking && reviewerId
+          ? await requestReview(patient.id, reviewerId)
+          : await updatePatient(patient.id, { reviewer_id: reviewerId });
+      onUpdated?.(updated);
     } catch (cause) {
-      setShowReviewer(false);
-      setErreur(messageErreur(cause, "Le relecteur n'a pas pu être enregistré."));
+      setErreur(messageErreur(cause, asking ? "La demande d'avis n'a pas pu être envoyée." : "Le relecteur n'a pas pu être enregistré."));
+    } finally {
+      setReviewerMode(null);
     }
   };
+
+  const avisRendu = async () => {
+    setErreur(null);
+    setBusy(true);
+    try {
+      onUpdated?.(await markReviewGiven(patient.id));
+    } catch (cause) {
+      setErreur(messageErreur(cause, "L'avis n'a pas pu être marqué rendu."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const avisAttenduDeMoi = patient.review_status === 'en_attente' && Boolean(profile) && patient.reviewer?.id === profile?.id;
 
   const slides = slideCount(patient);
   const study = patient.radiology_studies?.[0];
@@ -313,12 +345,29 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
       onSelect: () => onImport?.(patient),
       disabled: !onImport,
     },
+    ...(avisAttenduDeMoi
+      ? [
+          {
+            label: "Marquer l'avis rendu",
+            icon: <TaskAltIcon sx={{ fontSize: 18 }} />,
+            onSelect: avisRendu,
+            disabled: busy || !onUpdated,
+            separated: true,
+          },
+        ]
+      : []),
     {
       label: patient.reviewer ? 'Changer de relecteur' : 'Assigner un relecteur',
       icon: <PersonOutlineIcon sx={{ fontSize: 18 }} />,
-      onSelect: () => setShowReviewer(true),
+      onSelect: () => setReviewerMode('relecteur'),
       disabled: !onUpdated,
-      separated: true,
+      separated: !avisAttenduDeMoi,
+    },
+    {
+      label: patient.review_status === 'en_attente' ? 'Relancer la demande d’avis' : 'Demander un avis',
+      icon: <ForumOutlinedIcon sx={{ fontSize: 18 }} />,
+      onSelect: () => setReviewerMode('avis'),
+      disabled: !onUpdated,
     },
     {
       label: patient.urgent ? "Retirer l'urgence" : 'Signaler urgent',
@@ -353,8 +402,14 @@ export function usePatientActions(patient: Patient, { onDeleted, onImport, onUpd
 
   const dialogs = (
     <>
-      {showReviewer && (
-        <ReviewerDialog patient={patient} onClose={() => setShowReviewer(false)} onSave={enregistrerRelecteur} />
+      {reviewerMode && (
+        <ReviewerDialog
+          patient={patient}
+          mode={reviewerMode}
+          excludeId={reviewerMode === 'avis' ? profile?.id : undefined}
+          onClose={() => setReviewerMode(null)}
+          onSave={enregistrerRelecteur}
+        />
       )}
 
       {/* ---------- Modale : choix du dossier d'analyse ---------- */}

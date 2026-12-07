@@ -49,6 +49,9 @@ export interface Patient {
   urgent?: boolean;
   /** Relecteur du dossier ; `null` : non assigné (US-127). */
   reviewer?: Practitioner | null;
+  /** Demande d'avis au relecteur (US-100). */
+  review_status?: 'en_attente' | 'rendu' | null;
+  review_requested_at?: string | null;
   created_at?: string | null;
   /** Dernière activité connue (ISO, UTC) ; `null` si inconnue (US-028). */
   last_activity?: string | null;
@@ -96,6 +99,18 @@ export const updatePatient = async (
   changes: { urgent?: boolean; reviewer_id?: string | null },
 ): Promise<Patient> => {
   const response = await axios.patch<Patient>(`${API_URL}/patients/${id}`, changes);
+  return response.data;
+};
+
+/** Demande l'avis d'un confrère : il devient le relecteur du dossier (US-100). */
+export const requestReview = async (id: number, reviewerId: string): Promise<Patient> => {
+  const response = await axios.post<Patient>(`${API_URL}/patients/${id}/avis`, { reviewer_id: reviewerId });
+  return response.data;
+};
+
+/** Le relecteur sollicité indique qu'il a rendu son avis (US-100). */
+export const markReviewGiven = async (id: number): Promise<Patient> => {
+  const response = await axios.post<Patient>(`${API_URL}/patients/${id}/avis/rendu`);
   return response.data;
 };
 

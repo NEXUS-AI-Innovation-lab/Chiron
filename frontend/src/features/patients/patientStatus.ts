@@ -34,6 +34,16 @@ export function statusOf(patient: Patient): PatientStatus {
     return { steps: ["done", "done", "done", "done"], label: "Diagnostic validé", tone: "accent", short: "Validé" };
   }
 
+  // Avis demandé à un confrère (US-100) : l'étape en cours attend sa réponse.
+  if (patient.review_status === "en_attente") {
+    const at = Math.max(position, 0);
+    const steps = WORKFLOW_STEPS.map((_, index): StepState =>
+      index < at ? "done" : index === at ? "waiting" : "upcoming",
+    );
+    const who = patient.reviewer?.display_name;
+    return { steps, label: who ? `Avis attendu de ${who}` : "Avis attendu", tone: "warn", short: "Avis attendu" };
+  }
+
   if (position >= 0) {
     const steps = WORKFLOW_STEPS.map((_, index): StepState =>
       index < position ? "done" : index === position ? "current" : "upcoming",

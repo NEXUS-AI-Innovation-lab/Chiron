@@ -12,7 +12,8 @@ import models
 from clients.object_storage import object_storage
 from schemas.patients import PatientCreate, PatientUpdate
 from services import tile_cleanup
-from services.errors import InvalidInput, NotFound
+from services.auth import CurrentUser
+from services.errors import Conflict, Forbidden, InvalidInput, NotFound
 from workflow.constants import FIRST_STEP, STEP_IDS, step_position
 
 
@@ -99,6 +100,42 @@ def create_patient(db: Session, payload: PatientCreate) -> models.Patient:
     return patient
 
 
+def _check_practitioner(db: Session, practitioner_id: Optional[str]) -> None:
+    if practitioner_id is not None and db.get(models.Practitioner, practitioner_id) is None:
+        raise InvalidInput("Ce praticien est inconnu : il doit s'être connecté au moins une fois.")
+
+
+def request_review(db: Session, patient_id: int, reviewer_id: str, user: CurrentUser) -> models.Patient:
+    """Demande l'avis d'un confrère sur le dossier (US-100).
+
+    Le confrère devient le relecteur du dossier, et le dossier passe « en
+    attente d'avis » jusqu'à ce qu'il le marque rendu.
+    """
+    patient = get_patient(db, patient_id)
+    if reviewer_id == user.id:
+        raise InvalidInput("Demandez l'avis d'un confrère, pas le vôtre.")
+    _check_practitioner(db, reviewer_id)
+    patient.reviewer_id = reviewer_id
+    patient.review_status = "en_attente"
+    patient.review_requested_at = datetime.utcnow()
+    db.commit()
+    db.refresh(patient)
+    return _annotate(patient)
+
+
+def mark_review_given(db: Session, patient_id: int, user: CurrentUser) -> models.Patient:
+    """Le relecteur indique qu'il a rendu son avis (US-100)."""
+    patient = get_patient(db, patient_id)
+    if patient.review_status != "en_attente":
+        raise Conflict("Aucun avis n'est attendu sur ce dossier.")
+    if patient.reviewer_id != user.id:
+        raise Forbidden("Seul le relecteur sollicité peut indiquer que l'avis est rendu.")
+    patient.review_status = "rendu"
+    db.commit()
+    db.refresh(patient)
+    return _annotate(patient)
+
+
 def update_patient(db: Session, patient_id: int, payload: PatientUpdate) -> models.Patient:
     """Modifie les champs envoyés : urgence (US-024), relecteur (US-127).
 
@@ -108,11 +145,14 @@ def update_patient(db: Session, patient_id: int, payload: PatientUpdate) -> mode
     changes = payload.model_dump(exclude_unset=True)
     if changes.get("urgent") is not None:
         patient.urgent = changes["urgent"]
-    if "reviewer_id" in changes:
+    if "reviewer_id" in changes and changes["reviewer_id"] != patient.reviewer_id:
         reviewer_id = changes["reviewer_id"]
-        if reviewer_id is not None and db.get(models.Practitioner, reviewer_id) is None:
-            raise InvalidInput("Ce praticien est inconnu : il doit s'être connecté au moins une fois.")
+        _check_practitioner(db, reviewer_id)
         patient.reviewer_id = reviewer_id
+        # Une demande d'avis s'adresse à une personne : changer de relecteur
+        # l'annule (US-100).
+        patient.review_status = None
+        patient.review_requested_at = None
     db.commit()
     db.refresh(patient)
     return _annotate(patient)
