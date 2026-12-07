@@ -7,6 +7,8 @@ export interface Biopsy {
   id: number;
   image_url: string;
   status: string;
+  /** Date d'import (US-046) ; absente pour les lames plus anciennes. */
+  created_at?: string | null;
 }
 
 export interface RadiologyStudy {

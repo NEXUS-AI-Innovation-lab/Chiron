@@ -30,6 +30,7 @@ import { useOlgaForm } from "../features/workflow/useOlgaForm";
 import { useWorkflow } from "../features/workflow/useWorkflow";
 import { useAuth } from "../features/auth/authContext";
 import { apiFetch } from "../services/http";
+import type { Biopsy } from "../services/api";
 
 type ToolType = "move" | "rect" | "circle" | "polygon" | "text";
 
@@ -54,6 +55,15 @@ interface Shape {
 type SavedShape = Pick<Shape, "type" | "x" | "y" | "w" | "h" | "radius" | "text" | "points">;
 
 type DrawingSave = "idle" | "saving" | "saved" | "error";
+
+/** Libellé d'une lame dans le sélecteur : nom, rang et date d'import. */
+const slideOption = (slide: Biopsy, index: number, count: number) => {
+  const name = (slide.image_url.split("/").pop() ?? slide.image_url).replace(/\.dzi$/i, "");
+  const date = slide.created_at
+    ? ` · importée le ${new Date(slide.created_at).toLocaleDateString("fr-FR")}`
+    : "";
+  return `${name} (${index + 1}/${count})${date}`;
+};
 
 /** Champs enregistrés d'un tracé ; l'auteur est fixé par le serveur. */
 const toSaved = (shape: Shape): SavedShape => ({
@@ -101,6 +111,9 @@ export default function Viewer() {
   const biopsyId: number | null = location.state?.biopsyId ?? null;
   // Zone exportée à recadrer à l'ouverture, le cas échéant.
   const initialROI = location.state?.roi;
+  // Cadrage de la lame précédente, repris au changement de lame (US-046).
+  const initialView: { zoom: number; x: number; y: number } | null =
+    location.state?.view ?? null;
   const slideLabel = (defaultDziFilename ?? rawUrl ?? "")
     .split("/")
     .pop()
@@ -223,6 +236,20 @@ export default function Viewer() {
           );
           viewer.viewport.fitBounds(roiRect, true);
         });
+      } else if (initialView) {
+        // Même cadrage que sur la lame précédente, si ce point existe sur
+        // celle-ci ; sinon, la lame entière.
+        viewer.addHandler("open", function () {
+          const bounds = viewer.world.getHomeBounds();
+          const inside =
+            initialView.x >= bounds.x &&
+            initialView.x <= bounds.x + bounds.width &&
+            initialView.y >= bounds.y &&
+            initialView.y <= bounds.y + bounds.height;
+          if (!inside) return;
+          viewer.viewport.zoomTo(initialView.zoom, undefined, true);
+          viewer.viewport.panTo(new OpenSeadragon.Point(initialView.x, initialView.y), true);
+        });
       }
     } catch (e) {
       console.error("Erreur OSD:", e);
@@ -230,6 +257,8 @@ export default function Viewer() {
     return () => {
       if (viewerRef.current) viewerRef.current.destroy();
     };
+    // Le cadrage initial ne sert qu'à l'ouverture d'une lame : `rawUrl` suffit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawUrl, initialROI]);
 
   useEffect(() => {
@@ -1094,12 +1123,50 @@ export default function Viewer() {
     });
   };
 
+  // --- LAMES DU DOSSIER (US-046) ---
+  const [slides, setSlides] = useState<Biopsy[]>([]);
+  useEffect(() => {
+    if (!patientId) return;
+    let active = true;
+    const baseUrl = import.meta.env.VITE_API_URL || "http://localhost:8002";
+    apiFetch(`${baseUrl}/patients/${patientId}/biopsies`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data: Biopsy[]) => active && setSlides(data))
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [patientId]);
+
+  /** Ouvre une autre lame du dossier en gardant le cadrage si possible. */
+  const switchSlide = (nextId: number) => {
+    const next = slides.find((slide) => slide.id === nextId);
+    if (!next || next.id === biopsyId) return;
+    const viewport = viewerRef.current?.viewport;
+    const center = viewport?.getCenter();
+    setAiSuggestion(null);
+    setAiContours([]);
+    setSelectedShapeIndex(null);
+    navigate(`/viewer?url=${encodeURIComponent(next.image_url)}`, {
+      replace: true,
+      state: {
+        ...location.state,
+        biopsyId: next.id,
+        image_url: next.image_url,
+        roi: null,
+        view: viewport && center ? { zoom: viewport.getZoom(), x: center.x, y: center.y } : null,
+      },
+    });
+  };
+
   // --- TRACÉS DE LA LAME (US-130) ---
   // Chargés à l'ouverture, tous auteurs confondus ; seuls les miens sont
   // ensuite enregistrés, automatiquement, peu après chaque changement.
   useEffect(() => {
     if (!biopsyId) return;
     let active = true;
+    // Rien à enregistrer tant que les tracés de cette lame ne sont pas chargés.
+    savedMine.current = null;
     const baseUrl = import.meta.env.VITE_API_URL || "http://localhost:8002";
     apiFetch(`${baseUrl}/biopsies/${biopsyId}/drawings`)
       .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
@@ -1297,10 +1364,32 @@ export default function Viewer() {
             <div className="truncate text-[14px] font-semibold leading-tight text-overlay-ink">
               {patientName}
             </div>
-            <div className="truncate text-[12px] leading-snug text-overlay-muted">
-              <span className="wg-id">{folderId}</span>
-              {slideLabel ? ` · ${slideLabel}` : ""}
-            </div>
+            {slides.length > 1 ? (
+              /* Plusieurs lames : on choisit celle à afficher (US-046). */
+              <div className="flex items-center gap-1 text-[12px] leading-snug text-overlay-muted">
+                <span className="wg-id shrink-0">{folderId} ·</span>
+                <label htmlFor="slide-picker" className="sr-only">
+                  Lame affichée
+                </label>
+                <select
+                  id="slide-picker"
+                  value={biopsyId ?? ""}
+                  onChange={(event) => switchSlide(Number(event.target.value))}
+                  className="min-w-0 max-w-[220px] truncate rounded-md border border-white/15 bg-black/40 px-1.5 py-0.5 text-[12px] text-overlay-ink outline-none focus-visible:ring-2 focus-visible:ring-[#10b981]"
+                >
+                  {slides.map((slide, index) => (
+                    <option key={slide.id} value={slide.id} className="bg-[#0c1117]">
+                      {slideOption(slide, index, slides.length)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="truncate text-[12px] leading-snug text-overlay-muted">
+                <span className="wg-id">{folderId}</span>
+                {slideLabel ? ` · ${slideLabel}` : ""}
+              </div>
+            )}
           </div>
         </div>
 

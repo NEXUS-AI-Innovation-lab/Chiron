@@ -1,5 +1,6 @@
 """Schémas des lames de biopsie."""
 
+from datetime import datetime
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict
@@ -13,6 +14,8 @@ class BiopsySchema(BaseModel):
     id: int
     image_url: Optional[str] = None
     status: str
+    # Date d'import (US-046) ; vide pour les lames antérieures.
+    created_at: Optional[datetime] = None
 
 
 class ImportProgressSchema(BaseModel):

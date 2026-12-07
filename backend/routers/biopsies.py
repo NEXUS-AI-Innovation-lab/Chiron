@@ -70,6 +70,12 @@ def delete_biopsy(
     return rapport
 
 
+@router.get("/patients/{patient_id}/biopsies", response_model=List[BiopsySchema])
+def list_biopsies(patient_id: int, db: Session = Depends(database.get_db)):
+    """Lames du dossier, dans l'ordre d'import (sélecteur de la visionneuse)."""
+    return biopsies.list_for_patient(db, patient_id)
+
+
 @router.get("/biopsies/{biopsy_id}/drawings")
 def list_drawings(
     biopsy_id: int,

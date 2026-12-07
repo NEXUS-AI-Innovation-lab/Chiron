@@ -79,6 +79,9 @@ class Biopsy(Base):
     patient_id = Column(Integer, ForeignKey("patients.id"))
     image_url = Column(String)
     status = Column(String)
+    # Date d'import, montrée dans le sélecteur de lame (US-046). Vide pour
+    # les lames importées avant son ajout.
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=True)
     patient = relationship("Patient", back_populates="biopsies")
     # Tracés dessinés sur la lame entière (US-130).
     drawings = relationship(
