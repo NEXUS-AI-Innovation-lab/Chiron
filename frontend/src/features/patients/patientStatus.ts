@@ -60,3 +60,22 @@ export const toneText: Record<StatusTone, string> = {
 
 /** « 2 lames », « 1 radio » : pluriels écrits en toutes lettres. */
 export const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? "s" : ""}`;
+
+/**
+ * Rang d'avancement, pour trier : 0 sans analyse, 1 à 4 selon l'étape en
+ * cours, 5 quand le diagnostic est validé.
+ */
+export function progressRank(patient: Patient): number {
+  const progress = patient.progress;
+  if (progress?.completed) return WORKFLOW_STEPS.length + 1;
+  if (!progress?.step) return 0;
+  return WORKFLOW_STEPS.findIndex((step) => step.id === progress.step) + 1;
+}
+
+/** « 2 lames, 1 radio », ou « Aucune ». */
+export function imagingSummary(patient: Patient): string {
+  const parts = [];
+  if (slideCount(patient)) parts.push(plural(slideCount(patient), "lame"));
+  if (examCount(patient)) parts.push(plural(examCount(patient), "radio"));
+  return parts.length ? parts.join(", ") : "Aucune";
+}
