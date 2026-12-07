@@ -1,8 +1,9 @@
 """Schémas des dossiers patients."""
 
+from datetime import datetime, timezone
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_serializer
 
 from schemas.biopsies import BiopsySchema
 from schemas.practitioners import PractitionerSchema
@@ -40,6 +41,19 @@ class PatientSchema(BaseModel):
     urgent: bool = False
     reviewer: Optional[PractitionerSchema] = None
     progress: PatientProgress = PatientProgress()
+    created_at: Optional[datetime] = None
+    # Dernière activité connue du dossier (US-028), calculée par le service.
+    last_activity: Optional[datetime] = None
+
+    @field_serializer("created_at", "last_activity")
+    def _utc(self, value: Optional[datetime]) -> Optional[str]:
+        """La base stocke de l'UTC sans fuseau : on le dit explicitement,
+        sinon le navigateur lirait l'heure comme locale."""
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.isoformat()
 
 
 class PatientCreate(BaseModel):

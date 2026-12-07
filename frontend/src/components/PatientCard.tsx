@@ -18,6 +18,7 @@ import StepTrack from './ui/StepTrack';
 import ActionMenu from './ui/ActionMenu';
 import UrgentPill from './ui/UrgentPill';
 import ReviewerLabel from './ui/ReviewerLabel';
+import ActivityNote from '../features/patients/ActivityNote';
 import { examCount, plural, slideCount, statusOf, toneText } from '../features/patients/patientStatus';
 import { usePatientActions, type PatientActionsOptions } from '../features/patients/usePatientActions';
 
@@ -46,6 +47,9 @@ const PatientCard = ({ patient, ...options }: PatientCardProps) => {
               <span className="wg-id">{patient.folder_id}</span> · {patient.age} ans
             </p>
             <p className={`truncate text-[13px] font-semibold ${toneText[status.tone]}`}>{status.label}</p>
+            <p className="truncate text-[12px]">
+              <ActivityNote patient={patient} />
+            </p>
           </div>
         </div>
 

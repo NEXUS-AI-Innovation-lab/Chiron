@@ -1,5 +1,6 @@
 """Examens radiologiques : import DICOM dans Orthanc, compte-rendu, détachement."""
 
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict
 
@@ -96,6 +97,8 @@ async def import_dicom(db: Session, patient_id: int, file: UploadFile) -> models
             date=study_tags.get("StudyDate", ""),
         )
         db.add(study)
+        # Un import est une activité du dossier (US-028).
+        patient.updated_at = datetime.utcnow()
         db.commit()
         db.refresh(study)
         return study
