@@ -1,7 +1,13 @@
-import { useState } from 'react';
-import type { ChangeEvent, DragEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { ChangeEvent, DragEvent, ReactNode } from 'react';
 import CloseIcon from '@mui/icons-material/Close';
-import CloudUploadIcon from '@mui/icons-material/CloudUpload';
+import CheckIcon from '@mui/icons-material/Check';
+import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
+import FileUploadOutlinedIcon from '@mui/icons-material/FileUploadOutlined';
+import BiotechOutlinedIcon from '@mui/icons-material/BiotechOutlined';
+import CropFreeIcon from '@mui/icons-material/CropFree';
+import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutlined';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import axios from 'axios';
 import { uploadMedicalImage, type Patient } from '../services/api';
 
@@ -15,57 +21,129 @@ interface UploadMedicalImageProps {
 
 type ImageType = 'biopsy' | 'radiology';
 
+const TYPES: Record<ImageType, { label: string; hint: string; accept: string; pattern: RegExp; icon: ReactNode }> = {
+  biopsy: {
+    label: 'Lame de biopsie',
+    hint: '.svs, .tif, .tiff',
+    accept: '.svs,.tif,.tiff',
+    pattern: /\.(svs|tif|tiff)$/i,
+    icon: <BiotechOutlinedIcon sx={{ fontSize: 22 }} />,
+  },
+  radiology: {
+    label: 'Examen radiologique',
+    hint: 'DICOM (.dcm)',
+    accept: '.dcm',
+    pattern: /\.dcm$/i,
+    icon: <CropFreeIcon sx={{ fontSize: 22 }} />,
+  },
+};
+
+/** Le dossier porte déjà une imagerie de ce type : le serveur refuserait. */
+const hasType = (patient: Patient | undefined, type: ImageType) =>
+  Boolean(patient && (type === 'biopsy' ? patient.biopsies?.length : patient.radiology_studies?.length));
+
+/** « de Marc », mais « d’Amélie » : élision devant une voyelle ou un h. */
+const deName = (name: string) => (/^[aeiouyhàâäéèêëîïôöùûü]/i.test(name) ? `d’${name}` : `de ${name}`);
+
+/** « 780 Mo », « 1,2 Go ». */
+function size(bytes: number): string {
+  const units = ['o', 'Ko', 'Mo', 'Go'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toLocaleString('fr-FR', { maximumFractionDigits: unit >= 3 ? 1 : 0 })} ${units[unit]}`;
+}
+
 /**
- * Onglet de choix du type d'imagerie.
+ * Carte de choix du type d'imagerie (planche 09).
  *
- * Déclaré HORS du composant parent : un composant défini dans le corps d'un
+ * Déclarée HORS du composant parent : un composant défini dans le corps d'un
  * autre reçoit une identité neuve à chaque rendu, et React démonte puis
  * remonte tout son sous-arbre à chaque frappe au clavier.
  */
-const TypeTab = ({
+const TypeCard = ({
   value,
-  label,
-  hint,
   current,
   onPick,
+  disabled,
 }: {
   value: ImageType;
-  label: string;
-  hint: string;
   current: ImageType;
   onPick: (value: ImageType) => void;
-}) => (
-  <button
-    type="button"
-    onClick={() => onPick(value)}
-    aria-pressed={current === value}
-    className={`flex-1 rounded-lg border px-3 py-2.5 text-left ${
-      current === value ? 'border-accent bg-accent-soft' : 'border-line hover:border-line-strong'
-    }`}
-  >
-    <span className={`block text-[13px] font-medium ${current === value ? 'text-accent-text' : 'text-ink'}`}>
-      {label}
-    </span>
-    <span className="block text-xs text-muted">{hint}</span>
-  </button>
-);
+  disabled: boolean;
+}) => {
+  const selected = current === value;
+  const type = TYPES[value];
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      disabled={disabled}
+      onClick={() => onPick(value)}
+      className={`flex flex-1 items-center gap-3 rounded-2xl border-2 p-3.5 text-left disabled:opacity-60 ${
+        selected ? 'border-accent bg-accent-soft/50' : 'border-line hover:border-line-strong'
+      }`}
+    >
+      <span
+        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+          selected ? 'bg-accent-soft text-accent-text' : 'bg-raised text-muted'
+        }`}
+      >
+        {type.icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-bold text-ink">{type.label}</span>
+        <span className="block text-[12px] text-muted">{type.hint}</span>
+      </span>
+      {selected ? (
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink">
+          <CheckIcon sx={{ fontSize: 16 }} />
+        </span>
+      ) : (
+        <span className="h-6 w-6 shrink-0 rounded-full border-2 border-line-strong" />
+      )}
+    </button>
+  );
+};
 
 /**
- * Import d'une imagerie dans un dossier existant.
+ * Import d'une imagerie dans un dossier existant (planche 09, US-039/040).
  *
  * Les deux chaînes techniques du projet (lame numérisée et examen DICOM)
  * n'acceptent pas les mêmes fichiers. Le type attendu est donc choisi AVANT
  * le fichier, et les extensions autorisées sont affichées en clair : c'est ce
- * qui évite un rejet incompréhensible après plusieurs minutes d'envoi.
+ * qui évite un rejet incompréhensible après plusieurs minutes d'envoi. Pour
+ * la même raison, un dossier qui porte déjà une imagerie de ce type est
+ * signalé avant l'envoi : le serveur n'en accepte qu'une.
  */
 export default function UploadMedicalImage({ patients, initialPatientId, onClose, onUploaded }: UploadMedicalImageProps) {
   const [patientId, setPatientId] = useState(initialPatientId ? String(initialPatientId) : '');
-  const [type, setType] = useState<ImageType>('biopsy');
+  const preset = patients.find((patient) => patient.id === initialPatientId);
+  // Dossier présélectionné qui a déjà sa lame : on propose d'emblée la radio.
+  const [type, setType] = useState<ImageType>(
+    hasType(preset, 'biopsy') && !hasType(preset, 'radiology') ? 'radiology' : 'biopsy',
+  );
   const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const patient = patients.find((candidate) => String(candidate.id) === patientId);
+  const occupied = hasType(patient, type);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !sending) onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose, sending]);
 
   /** Changer de type invalide le fichier choisi : les extensions diffèrent. */
   const pickType = (value: ImageType) => {
@@ -76,9 +154,8 @@ export default function UploadMedicalImage({ patients, initialPatientId, onClose
 
   const chooseFile = (candidate?: File) => {
     if (!candidate) return;
-    const valid = type === 'biopsy' ? /\.(svs|tif|tiff)$/i.test(candidate.name) : /\.dcm$/i.test(candidate.name);
-    if (!valid) {
-      setError(type === 'biopsy' ? 'Choisissez un fichier .svs, .tif ou .tiff.' : 'Choisissez un fichier .dcm.');
+    if (!TYPES[type].pattern.test(candidate.name)) {
+      setError(`« ${candidate.name} » n’est pas au bon format. Choisissez un fichier ${TYPES[type].hint}.`);
       return;
     }
     setError(null);
@@ -93,7 +170,7 @@ export default function UploadMedicalImage({ patients, initialPatientId, onClose
 
   const submit = async () => {
     if (!patientId || !file) {
-      setError('Sélectionnez un dossier patient et un fichier.');
+      setError('Choisissez un dossier patient et un fichier.');
       return;
     }
     setSending(true);
@@ -110,24 +187,35 @@ export default function UploadMedicalImage({ patients, initialPatientId, onClose
       const detail =
         axios.isAxiosError(cause) && typeof cause.response?.data?.detail === 'string'
           ? cause.response.data.detail
-          : "L'envoi a échoué. Vérifiez que le service concerné répond.";
+          : "L'envoi a échoué. Vérifiez que le service concerné répond, puis réessayez.";
       setError(detail);
     } finally {
       setSending(false);
     }
   };
 
-  const onInput = (event: ChangeEvent<HTMLInputElement>) => chooseFile(event.target.files?.[0]);
+  const onInput = (event: ChangeEvent<HTMLInputElement>) => {
+    chooseFile(event.target.files?.[0]);
+    event.target.value = ''; // permet de rechoisir le même fichier
+  };
 
   return (
-    <div className="wg-modal-backdrop" role="dialog" aria-modal="true">
-      <div className="wg-modal max-w-lg">
+    <div className="wg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="titre-import">
+      <div className="wg-modal max-w-[640px]">
         <div className="wg-modal-head">
-          <h2 className="wg-modal-title">Importer une imagerie</h2>
+          <div className="min-w-0">
+            <h2 id="titre-import" className="wg-modal-title">Importer une imagerie</h2>
+            {preset && (
+              <p className="mt-1 truncate text-[13px] text-muted">
+                pour {preset.name} · <span className="wg-id">{preset.folder_id}</span>
+              </p>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="wg-btn wg-btn-quiet wg-btn-icon wg-btn-sm"
+            disabled={sending}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line text-muted hover:border-line-strong hover:text-ink disabled:opacity-50"
             title="Fermer"
             aria-label="Fermer"
           >
@@ -135,81 +223,141 @@ export default function UploadMedicalImage({ patients, initialPatientId, onClose
           </button>
         </div>
 
-        <div className="wg-modal-body">
-          <div className="mb-4">
-            <label className="wg-label" htmlFor="upload-patient">Dossier patient</label>
-            <select
-              id="upload-patient"
-              required
-              value={patientId}
-              onChange={(event) => setPatientId(event.target.value)}
-              className="wg-input"
-            >
-              <option value="">Sélectionner un dossier…</option>
-              {patients.map((patient) => (
-                <option key={patient.id} value={patient.id}>{patient.name}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="mb-4">
-            <span className="wg-label">Type d'imagerie</span>
-            <div className="flex gap-2">
-              <TypeTab value="biopsy" label="Lame numérisée" hint=".svs, .tif, .tiff" current={type} onPick={pickType} />
-              <TypeTab value="radiology" label="Radiologie" hint=".dcm (DICOM)" current={type} onPick={pickType} />
-            </div>
-          </div>
-
-          <div
-            onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={drop}
-            className={`rounded-lg border border-dashed p-8 text-center ${
-              dragging ? 'border-accent bg-accent-soft' : 'border-line-strong bg-raised'
-            }`}
-          >
-            <CloudUploadIcon className="mb-2 text-muted" />
-            <p className="text-[13px] text-ink">
-              {file ? file.name : 'Glissez votre fichier ici'}
-            </p>
-            <p className="mb-3 text-xs text-muted">
-              {type === 'biopsy' ? 'Formats acceptés : .svs, .tif, .tiff' : 'Format accepté : .dcm'}
-            </p>
-            <label className="wg-btn wg-btn-secondary wg-btn-sm cursor-pointer">
-              Parcourir
-              <input
-                type="file"
-                accept={type === 'biopsy' ? '.svs,.tif,.tiff' : '.dcm'}
-                onChange={onInput}
-                className="hidden"
-              />
-            </label>
-          </div>
-
-          {/* Une lame pèse jusqu'à plusieurs gigaoctets : sans barre de
-              progression, l'utilisateur croit l'application figée. */}
-          {sending && (
-            <div className="mt-4">
-              <div className="mb-1 flex justify-between text-xs text-muted">
-                <span>Envoi en cours…</span>
-                <span>{progress} %</span>
-              </div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-raised">
-                <div
-                  className="h-full bg-accent transition-all"
-                  style={{ width: `${progress}%` }}
-                />
-              </div>
+        <div className="wg-modal-body space-y-4">
+          {!preset && (
+            <div>
+              <label className="wg-label" htmlFor="upload-patient">Dossier patient</label>
+              <select
+                id="upload-patient"
+                required
+                value={patientId}
+                disabled={sending}
+                onChange={(event) => setPatientId(event.target.value)}
+                className="wg-input"
+              >
+                <option value="">Choisir un dossier…</option>
+                {patients.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.name} · {candidate.folder_id}
+                    {hasType(candidate, type) ? ` (a déjà ${type === 'biopsy' ? 'sa lame' : 'son examen'})` : ''}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 
-          {error && <div className="wg-note wg-note-danger mt-4">{error}</div>}
+          <div role="radiogroup" aria-label="Type d'imagerie" className="flex flex-col gap-3 sm:flex-row">
+            <TypeCard value="biopsy" current={type} onPick={pickType} disabled={sending} />
+            <TypeCard value="radiology" current={type} onPick={pickType} disabled={sending} />
+          </div>
+
+          {occupied && patient && (
+            <p className="wg-note wg-note-warn" role="status">
+              {type === 'biopsy'
+                ? `Le dossier ${deName(patient.name)} a déjà sa lame. Supprimez-la depuis le menu du dossier avant d’en importer une autre.`
+                : `Le dossier ${deName(patient.name)} a déjà son examen. Détachez-le depuis le menu du dossier avant d’en importer un autre.`}
+            </p>
+          )}
+
+          {!file ? (
+            <div
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={drop}
+              className={`rounded-2xl border-2 border-dashed px-6 py-9 text-center ${
+                dragging ? 'border-accent bg-accent-soft' : 'border-line-strong bg-raised/50'
+              }`}
+            >
+              <CloudUploadOutlinedIcon sx={{ fontSize: 34 }} className="mb-2 text-muted" />
+              <p className="mx-auto text-[15px] font-semibold text-ink">
+                Déposez votre fichier ici, ou{' '}
+                <button
+                  type="button"
+                  onClick={() => inputRef.current?.click()}
+                  className="font-bold text-accent-text underline-offset-2 hover:underline"
+                >
+                  parcourir
+                </button>
+              </p>
+              <p className="mx-auto mt-1 text-[13px] text-muted">Un fichier {TYPES[type].hint}</p>
+              <input ref={inputRef} type="file" accept={TYPES[type].accept} onChange={onInput} className="hidden" />
+            </div>
+          ) : (
+            /* Une lame pèse jusqu'à plusieurs gigaoctets : sans barre de
+               progression, l'utilisateur croit l'application figée. */
+            <div className="flex items-center gap-4 rounded-2xl border border-line p-4">
+              <span
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+                  sending ? 'bg-raised text-muted' : 'bg-accent-soft text-accent-text'
+                }`}
+              >
+                {sending ? (
+                  <InsertDriveFileOutlinedIcon sx={{ fontSize: 20 }} />
+                ) : (
+                  <CheckCircleOutlineIcon sx={{ fontSize: 20 }} />
+                )}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="truncate text-[14px] font-bold text-ink">{file.name}</p>
+                  {sending && (
+                    <p className="shrink-0 text-[12px] text-muted">
+                      {size((file.size * progress) / 100)} sur {size(file.size)}
+                    </p>
+                  )}
+                </div>
+                {sending ? (
+                  <div
+                    className="mt-2 h-1.5 overflow-hidden rounded-full bg-raised"
+                    role="progressbar"
+                    aria-label={`Envoi de ${file.name}`}
+                    aria-valuenow={progress}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <div className="h-full bg-accent transition-all" style={{ width: `${progress}%` }} />
+                  </div>
+                ) : (
+                  <p className="text-[12px] font-semibold text-accent-text">{size(file.size)} · prêt</p>
+                )}
+              </div>
+              {sending ? (
+                <span className="w-12 shrink-0 text-right text-[14px] font-bold text-ink">{progress} %</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setFile(null)}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted hover:bg-raised hover:text-ink"
+                  title="Retirer ce fichier"
+                  aria-label={`Retirer ${file.name}`}
+                >
+                  <CloseIcon sx={{ fontSize: 18 }} />
+                </button>
+              )}
+            </div>
+          )}
+
+          {error && (
+            <div className="wg-note wg-note-danger" role="alert">
+              {error}
+            </div>
+          )}
         </div>
 
         <div className="wg-modal-foot">
-          <button onClick={onClose} className="wg-btn wg-btn-secondary">Annuler</button>
-          <button onClick={submit} disabled={sending} className="wg-btn wg-btn-primary">
-            {sending ? 'Envoi…' : 'Importer'}
+          {sending && <p className="mr-auto text-[12px] text-muted">Gardez cette fenêtre ouverte pendant l’envoi.</p>}
+          <button onClick={onClose} disabled={sending} className="wg-btn wg-btn-quiet wg-btn-lg">
+            Annuler
+          </button>
+          <button
+            onClick={submit}
+            disabled={sending || !file || !patientId || occupied}
+            className="wg-btn wg-btn-primary wg-btn-lg"
+          >
+            <FileUploadOutlinedIcon fontSize="small" /> {sending ? 'Envoi…' : 'Importer le fichier'}
           </button>
         </div>
       </div>
