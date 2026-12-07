@@ -24,6 +24,29 @@ export const slideCount = (patient: Patient) => patient.biopsies?.length ?? 0;
 /** Nom lisible d'une lame : le fichier importé, sans dossier ni extension. */
 export const slideName = (biopsy: Biopsy) =>
   (biopsy.image_url.split("/").pop() ?? biopsy.image_url).replace(/\.dzi$/i, "");
+/** État de la dernière analyse IA, pour la file (US-131) ; `null` sans analyse à signaler. */
+export function aiAnalysisLabel(patient: Patient): string | null {
+  const job = patient.ai_analysis;
+  switch (job?.status) {
+    case "en_attente":
+      return "Analyse IA en attente";
+    case "en_cours":
+      return `Analyse IA en cours · ${job.percent} %`;
+    case "terminee":
+      return "Analyse IA terminée";
+    case "interrompue":
+      return "Analyse IA interrompue";
+    case "echouee":
+      return "Analyse IA en échec";
+    default:
+      return null;
+  }
+}
+
+/** Une analyse IA du dossier tourne encore sur le serveur. */
+export const aiRunning = (patient: Patient) =>
+  patient.ai_analysis?.status === "en_attente" || patient.ai_analysis?.status === "en_cours";
+
 export const examCount = (patient: Patient) => patient.radiology_studies?.length ?? 0;
 export const hasImaging = (patient: Patient) => slideCount(patient) + examCount(patient) > 0;
 

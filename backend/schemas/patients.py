@@ -5,6 +5,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel, ConfigDict, field_serializer
 
+from schemas.analysis import AnalysisSummary
 from schemas.biopsies import BiopsySchema
 from schemas.practitioners import PractitionerSchema
 from schemas.radiology import RadiologySchema
@@ -47,6 +48,8 @@ class PatientSchema(BaseModel):
     created_at: Optional[datetime] = None
     # Dernière activité connue du dossier (US-028), calculée par le service.
     last_activity: Optional[datetime] = None
+    # Dernière analyse IA du dossier (US-131), pour la file.
+    ai_analysis: Optional[AnalysisSummary] = None
 
     @field_serializer("created_at", "last_activity", "review_requested_at")
     def _utc(self, value: Optional[datetime]) -> Optional[str]:

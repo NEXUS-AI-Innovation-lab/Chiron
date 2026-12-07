@@ -20,7 +20,7 @@ import UrgentPill from './ui/UrgentPill';
 import ReviewerLabel from './ui/ReviewerLabel';
 import ActivityNote from '../features/patients/ActivityNote';
 import { activityTime } from '../features/patients/activity';
-import { examCount, imagingSummary, progressRank, slideCount, statusOf, toneText } from '../features/patients/patientStatus';
+import { aiAnalysisLabel, examCount, imagingSummary, progressRank, slideCount, statusOf, toneText } from '../features/patients/patientStatus';
 import { usePatientActions, type PatientActionsOptions } from '../features/patients/usePatientActions';
 
 export type TableSortKey = 'name' | 'progress' | 'imaging' | 'reviewer' | 'activity';
@@ -88,7 +88,12 @@ function PatientRow({
             </span>
           </div>
         </td>
-        <td className="px-4 py-3.5 text-[14px] text-ink">{imagingSummary(patient)}</td>
+        <td className="px-4 py-3.5 text-[14px] text-ink">
+          {imagingSummary(patient)}
+          {aiAnalysisLabel(patient) && (
+            <span className="block text-[12px] text-muted">{aiAnalysisLabel(patient)}</span>
+          )}
+        </td>
         <td className="px-4 py-3.5">
           <ReviewerLabel reviewer={patient.reviewer} />
         </td>

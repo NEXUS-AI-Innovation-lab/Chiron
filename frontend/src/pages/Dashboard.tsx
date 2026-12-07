@@ -32,7 +32,7 @@ import QueueSkeleton from '../features/patients/QueueSkeleton';
 import StateCard from '../components/ui/StateCard';
 import ChoiceMenu from '../components/ui/ChoiceMenu';
 import { QUEUE_SORT_IDS, QUEUE_SORTS, activityTime, type QueueSort } from '../features/patients/activity';
-import { progressRank } from '../features/patients/patientStatus';
+import { aiRunning, progressRank } from '../features/patients/patientStatus';
 import {
   STATUS_FILTER_IDS,
   STATUS_FILTERS,
@@ -73,6 +73,19 @@ export default function Dashboard() {
   useEffect(() => {
     fetchPatients();
   }, []);
+
+  // Une analyse IA tourne (US-131) : la file se met à jour d'elle-même,
+  // sans l'écran de chargement, jusqu'à ce qu'elle se termine.
+  const anyAiRunning = patients.some(aiRunning);
+  useEffect(() => {
+    if (!anyAiRunning) return;
+    const timer = window.setInterval(() => {
+      getPatients()
+        .then((data) => Array.isArray(data) && setPatients(data))
+        .catch(() => undefined);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [anyAiRunning]);
 
   const [query, setQuery] = useState('');
   const indicators = useMemo(() => indicatorsOf(patients), [patients]);

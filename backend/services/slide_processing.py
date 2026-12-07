@@ -109,3 +109,75 @@ def save_region_as_tiff(
         pyramid=True,
         bigtiff=True,
     )
+
+
+# --- Analyse IA en arrière-plan (US-131) ---------------------------------
+
+# Côté d'une tuile envoyée à InstanSeg : assez petite pour l'inférence CPU.
+TUILE_ANALYSE_PX = 1024
+# Largeur de la vignette qui sert à repérer le tissu.
+VIGNETTE_PX = 1024
+# Un pixel de vignette plus clair que ce seuil (0-255) est du fond de lame.
+SEUIL_FOND = 215
+# Part de tissu minimale pour qu'une tuile soit analysée.
+PART_TISSU_MIN = 0.05
+
+
+def dimensions(source_path: Path) -> Tuple[int, int, Optional[float]]:
+    """(largeur, hauteur, taille de pixel en µm ou None) de la lame."""
+    image = pyvips.Image.new_from_file(str(source_path))
+    return image.width, image.height, lire_taille_pixel(image)
+
+
+def masque_tissu(source_path: Path):
+    """Vignette binaire du tissu (True) et son échelle par rapport à la lame.
+
+    Une lame numérisée est surtout du verre blanc : seules les zones plus
+    sombres que `SEUIL_FOND` portent des cellules. Les bords noirs de
+    certains scanners ne sont pas du tissu non plus.
+
+    :returns: (masque numpy 2D, échelle vignette / lame)
+    """
+    import numpy as np
+
+    vignette = pyvips.Image.thumbnail(str(source_path), VIGNETTE_PX, height=VIGNETTE_PX)
+    if vignette.hasalpha():
+        vignette = vignette.flatten(background=[255, 255, 255])
+    gris = vignette.colourspace("b-w")[0]
+    pixels = np.ndarray(
+        buffer=gris.write_to_memory(), dtype=np.uint8, shape=[gris.height, gris.width]
+    )
+    largeur, _hauteur, _ = dimensions(source_path)
+    return (pixels < SEUIL_FOND) & (pixels > 20), gris.width / largeur
+
+
+def tuiles(
+    x: int, y: int, largeur: int, hauteur: int, masque=None, echelle: float = 1.0
+):
+    """Tuiles (x, y, l, h) couvrant la région, celles sans tissu exclues."""
+    pas = TUILE_ANALYSE_PX
+    for ty in range(y, y + hauteur, pas):
+        for tx in range(x, x + largeur, pas):
+            tl = min(pas, x + largeur - tx)
+            th = min(pas, y + hauteur - ty)
+            if masque is not None:
+                x0, y0 = int(tx * echelle), int(ty * echelle)
+                x1 = max(x0 + 1, int((tx + tl) * echelle))
+                y1 = max(y0 + 1, int((ty + th) * echelle))
+                zone = masque[y0:y1, x0:x1]
+                if zone.size == 0 or zone.mean() < PART_TISSU_MIN:
+                    continue
+            yield tx, ty, tl, th
+
+
+def ouvrir(source_path: Path) -> "pyvips.Image":
+    """Lame ouverte en accès aléatoire, pour en découper des tuiles."""
+    return pyvips.Image.new_from_file(str(source_path))
+
+
+def tuile_png(image: "pyvips.Image", x: int, y: int, largeur: int, hauteur: int) -> bytes:
+    """Une tuile de la lame, encodée en PNG pour InstanSeg."""
+    tuile = image.extract_area(x, y, largeur, hauteur)
+    if tuile.bands > 3:
+        tuile = tuile.extract_band(0, n=3)
+    return tuile.write_to_buffer(".png")

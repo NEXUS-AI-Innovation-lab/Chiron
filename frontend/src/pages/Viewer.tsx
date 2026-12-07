@@ -29,6 +29,9 @@ import { STEP_COUNT } from "../features/workflow/steps";
 import { useOlgaForm } from "../features/workflow/useOlgaForm";
 import { useWorkflow } from "../features/workflow/useWorkflow";
 import { useAuth } from "../features/auth/authContext";
+import AnalysisCard from "../features/analysis/AnalysisCard";
+import { isActive, type AnalysisScope } from "../features/analysis/analysisApi";
+import { useAnalysis } from "../features/analysis/useAnalysis";
 import { apiFetch } from "../services/http";
 import type { Biopsy } from "../services/api";
 
@@ -77,21 +80,6 @@ const toSaved = (shape: Shape): SavedShape => ({
   points: shape.points ?? [],
 });
 
-interface InstanSegResult {
-  suggestion: string;
-  cell_count: number;
-  contour_points?: { color: string; points: { x: number; y: number }[] }[];
-  /** Région réellement analysée : peut différer de celle demandée si elle
-   *  débordait de la lame et que le backend l'a ramenée à l'intérieur. */
-  region?: { x: number; y: number; width: number; height: number };
-  [key: string]: unknown;
-}
-
-type InstanSegContour = {
-  color?: string;
-  points: { x: number; y: number }[];
-};
-
 export default function Viewer() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -119,12 +107,10 @@ export default function Viewer() {
     .pop()
     ?.replace(/\.dzi$/i, "");
 
-  const [loading, setLoading] = useState(false);
   // Panneau du compte rendu ouvert d'emblée (planche 05).
   const [showSidebar, setShowSidebar] = useState(true);
-  const [aiSuggestion, setAiSuggestion] = useState<string | null>(null);
-  const [aiContours, setAiContours] = useState<InstanSegContour[]>([]);
-  const [showAiPoints, setShowAiPoints] = useState(true);
+  // Résultat de l'analyse IA affiché sur la lame (carte de densité, noyaux).
+  const [showAiLayer, setShowAiLayer] = useState(true);
   const [drawingSave, setDrawingSave] = useState<DrawingSave>("idle");
   // Mes tracés tels que le serveur les connaît, pour n'enregistrer qu'un changement.
   const savedMine = useRef<string | null>(null);
@@ -305,107 +291,29 @@ export default function Viewer() {
     return { minX, maxX, minY, maxY, cx, cy };
   };
 
-  const handleAiAnalysis = async () => {
-    let targetShapeIndex = shapes.length > 0 ? shapes.length - 1 : -1;
-    if (selectedShapeIndex !== null && selectedShapeIndex < shapes.length) {
-      targetShapeIndex = selectedShapeIndex;
+  // --- ANALYSE IA EN ARRIÈRE-PLAN (US-131) ---
+  const analysis = useAnalysis(patientId, biopsyId);
+  const aiJob = analysis.job;
+  const aiResult = aiJob?.status === "terminee" ? aiJob.result : null;
+
+  /** Lance l'analyse de la zone affichée ou de toute la lame. */
+  const startAnalysis = (scope: AnalysisScope) => {
+    let region = null;
+    const viewer = viewerRef.current;
+    if (scope === "zone" && viewer) {
+      const shown = viewer.viewport.viewportToImageRectangle(viewer.viewport.getBounds(true));
+      const size = viewer.world.getItemAt(0)?.getContentSize();
+      const x = Math.max(0, Math.round(shown.x));
+      const y = Math.max(0, Math.round(shown.y));
+      region = {
+        x,
+        y,
+        width: Math.round(Math.min(shown.x + shown.width, size?.x ?? Infinity) - x),
+        height: Math.round(Math.min(shown.y + shown.height, size?.y ?? Infinity) - y),
+      };
     }
-
-    const shape =
-      targetShapeIndex >= 0
-        ? shapes[targetShapeIndex]
-        : { type: "rect" as ToolType, x: 5000, y: 5000, w: 1000, h: 1000 };
-
-    const { minX, minY, maxX, maxY } = getShapeBounds(shape);
-    const cropX = Math.round(minX);
-    const cropY = Math.round(minY);
-    const cropW = Math.round(
-      shape.type === "rect" ? shape.w || 1000 : maxX - minX,
-    );
-    const cropH = Math.round(
-      shape.type === "rect" ? shape.h || 1000 : maxY - minY,
-    );
-
-    if (cropW > 1500 || cropH > 1500) {
-      setAiSuggestion(
-        "❌ La zone est trop vaste. L'IA requiert un patch plus petit (max 1500x1500px).",
-      );
-      setShowSidebar(true);
-      return;
-    }
-
-    setLoading(true);
-    setAiSuggestion(`L'IA InstanSeg analyse la zone sélectionnée...`);
-    setAiContours([]);
-    setShowSidebar(true);
-
-    const baseUrl = import.meta.env.VITE_API_URL || "http://localhost:8002";
-
-    const payload = {
-      filename: defaultDziFilename || "biopsie_cmu_1.dzi",
-      x: cropX,
-      y: cropY,
-      width: cropW,
-      height: cropH,
-      patient_folder: folderId,
-      // Lame ouverte : le dossier peut en porter plusieurs (US-043).
-      image_url: defaultDziFilename,
-      patient_name: patientName,
-      annotation_label: "",
-    };
-
-    try {
-      const response = await apiFetch(`${baseUrl}/analyze-ai`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      if (response.ok) {
-        const data = (await response.json()) as InstanSegResult;
-        setAiSuggestion(data.suggestion);
-
-        // Les contours sont exprimes dans le repere du patch. On les replace
-        // avec l'origine REELLEMENT analysee par le backend, pas celle qu'on a
-        // demandee : les deux different quand la zone debordait de la lame.
-        const originX = data.region?.x ?? cropX;
-        const originY = data.region?.y ?? cropY;
-
-        const contours = (data.contour_points || [])
-          .filter(
-            (blob) => Array.isArray(blob.points) && blob.points.length > 2,
-          )
-          .map((blob) => ({
-            color: blob.color || "#10b981",
-            points: (blob.points || []).map((p) => ({
-              x: p.x + originX,
-              y: p.y + originY,
-            })),
-          }));
-
-        setAiContours(contours);
-      } else {
-        // Ne pas deviner la cause : le backend renvoie le motif reel dans
-        // `detail`. Un message invente ("trop vaste pour la memoire") envoie
-        // sur une fausse piste quand l'erreur est tout autre.
-        let motif = `erreur ${response.status}`;
-        try {
-          const erreur = await response.json();
-          if (erreur?.detail) motif = String(erreur.detail);
-        } catch {
-          /* corps non-JSON : on garde le code HTTP */
-        }
-        setAiSuggestion(`❌ L'analyse IA a échoué : ${motif}`);
-        setAiContours([]);
-      }
-    } catch {
-      setAiSuggestion(
-        "❌ Erreur de connexion avec le serveur d'Intelligence Artificielle.",
-      );
-      setAiContours([]);
-    } finally {
-      setLoading(false);
-    }
+    setShowAiLayer(true);
+    void analysis.start(scope, region);
   };
 
   const handleDownloadSnapshot = () => {
@@ -445,7 +353,6 @@ export default function Viewer() {
     if (confirm("Voulez-vous supprimer VOS annotations ?")) {
       setShapes((prev) => prev.filter((s) => !isMine(s)));
       setSelectedShapeIndex(null);
-      setAiContours([]);
     }
   };
 
@@ -874,42 +781,61 @@ export default function Viewer() {
     });
   };
 
-  const renderAiPoints = () => {
-    if (!viewerRef.current || aiContours.length === 0 || !showAiPoints)
-      return null;
+  /**
+   * Résultat de l'analyse sur la lame : carte de densité (une case par tuile
+   * analysée, d'autant plus verte qu'elle compte de noyaux), et pour une
+   * zone, le centre de chaque noyau détecté.
+   */
+  const renderAiLayer = () => {
+    const viewer = viewerRef.current;
+    if (!viewer || !aiResult || !showAiLayer) return null;
+    const toScreen = (x: number, y: number) =>
+      viewer.viewport.imageToViewerElementCoordinates(new OpenSeadragon.Point(x, y));
+    const max = Math.max(1, ...aiResult.grid.map((cell) => cell.count));
+    const showPoints = aiResult.scope === "zone" && aiResult.points;
 
-    return aiContours.map((contour, idx) => {
-      try {
-        const pts = contour.points
-          .map((pt) => {
-            const s =
-              viewerRef.current!.viewport.imageToViewerElementCoordinates(
-                new OpenSeadragon.Point(pt.x, pt.y),
-              );
-            return `${s.x},${s.y}`;
-          })
-          .join(" ");
+    const cells = showPoints
+      ? []
+      : aiResult.grid.map((cell, index) => {
+          const a = toScreen(cell.x, cell.y);
+          const b = toScreen(cell.x + cell.w, cell.y + cell.h);
+          return (
+            <rect
+              key={`densite-${index}`}
+              x={a.x}
+              y={a.y}
+              width={Math.max(0, b.x - a.x)}
+              height={Math.max(0, b.y - a.y)}
+              fill="#10b981"
+              fillOpacity={0.08 + 0.55 * (cell.count / max)}
+              style={{ pointerEvents: "none" }}
+            />
+          );
+        });
 
-        return (
-          <polygon
-            key={`ia-contour-${idx}`}
-            points={pts}
-            fill={
-              contour.color ? `${contour.color}33` : "rgba(16, 185, 129, 0.2)"
-            }
-            stroke={contour.color || "#10b981"}
-            strokeWidth="1"
-            style={{
-              pointerEvents: "none",
-              filter: "drop-shadow(0 0 3px rgba(0,0,0,0.5))",
-            }}
-          />
-        );
-      } catch {
-        // Contour illisible : on ignore ce blob plutôt que de casser le calque.
-        return null;
-      }
+    // Seuls les noyaux visibles sont dessinés : une zone peut en compter
+    // des milliers, redessinés à chaque mouvement de la lame.
+    const bounds = viewer.viewport.viewportToImageRectangle(viewer.viewport.getBounds(true));
+    const visible = (showPoints ? aiResult.points! : []).filter(
+      ([x, y]) =>
+        x >= bounds.x && x <= bounds.x + bounds.width && y >= bounds.y && y <= bounds.y + bounds.height,
+    );
+    const dots = visible.slice(0, 5000).map(([x, y], index) => {
+      const point = toScreen(x, y);
+      return (
+        <circle
+          key={`noyau-${index}`}
+          cx={point.x}
+          cy={point.y}
+          r={2.5}
+          fill="#10b981"
+          stroke="#0c1117"
+          strokeWidth={0.5}
+          style={{ pointerEvents: "none" }}
+        />
+      );
     });
+    return [...cells, ...dots];
   };
 
   const renderTextOverlays = () => {
@@ -1144,8 +1070,6 @@ export default function Viewer() {
     if (!next || next.id === biopsyId) return;
     const viewport = viewerRef.current?.viewport;
     const center = viewport?.getCenter();
-    setAiSuggestion(null);
-    setAiContours([]);
     setSelectedShapeIndex(null);
     navigate(`/viewer?url=${encodeURIComponent(next.image_url)}`, {
       replace: true,
@@ -1242,7 +1166,7 @@ export default function Viewer() {
         >
           <svg className="h-full w-full">
             {renderShapesBackground()}
-            {renderAiPoints()}
+            {renderAiLayer()}
             {renderTextOverlays()}
 
             {/* Formes en cours de dessin : vert d'accentuation, comme toute
@@ -1396,32 +1320,31 @@ export default function Viewer() {
         {/* ---------- Analyse assistée, en haut à droite, sous la mini-carte ---------- */}
         <div className="pointer-events-none absolute right-4 top-[160px] z-20 flex flex-col items-end gap-2">
           <button
-            onClick={handleAiAnalysis}
-            disabled={loading}
+            onClick={() => setShowSidebar(true)}
             data-active="true"
             className="wg-overlay-action pointer-events-auto font-semibold"
-            title="Lance ou relance la segmentation InstanSeg sur la zone"
+            title="Afficher l'analyse IA dans le panneau"
           >
             <SmartToyIcon fontSize="small" />
-            {loading ? "Analyse…" : aiSuggestion ? "Relancer l'analyse IA" : "Analyse IA"}
+            {isActive(aiJob) ? `Analyse IA · ${aiJob!.percent} %` : "Analyse IA"}
           </button>
-          {aiSuggestion && (
+          {aiResult && aiResult.tiles_analysed > 0 && (
             <div
               role="group"
-              aria-label="Points détectés par l'IA"
+              aria-label="Résultat de l'analyse IA sur la lame"
               className="wg-overlay-bar pointer-events-auto flex items-center gap-0.5 p-1"
             >
               <button
-                onClick={() => setShowAiPoints(true)}
-                aria-pressed={showAiPoints}
-                className={`wg-overlay-seg ${showAiPoints ? "wg-overlay-seg-on" : ""}`}
+                onClick={() => setShowAiLayer(true)}
+                aria-pressed={showAiLayer}
+                className={`wg-overlay-seg ${showAiLayer ? "wg-overlay-seg-on" : ""}`}
               >
-                Points
+                {aiResult.scope === "zone" && aiResult.points ? "Noyaux" : "Densité"}
               </button>
               <button
-                onClick={() => setShowAiPoints(false)}
-                aria-pressed={!showAiPoints}
-                className={`wg-overlay-seg ${!showAiPoints ? "wg-overlay-seg-on" : ""}`}
+                onClick={() => setShowAiLayer(false)}
+                aria-pressed={!showAiLayer}
+                className={`wg-overlay-seg ${!showAiLayer ? "wg-overlay-seg-on" : ""}`}
               >
                 Masquer
               </button>
@@ -1613,18 +1536,15 @@ export default function Viewer() {
               />
             )}
 
-            {aiSuggestion && (
-              <div className="mb-5 rounded-2xl border border-line bg-surface p-4 shadow-[var(--wg-shadow-card)]">
-                <h3 className="wg-panel-section mb-2 flex items-center gap-2">
-                  <SmartToyIcon sx={{ fontSize: 18 }} className="text-accent-text" /> Analyse InstanSeg
-                </h3>
-                {/* Aide au diagnostic, jamais un diagnostic : la mesure est
-                    présentée telle quelle, sans interprétation. */}
-                <pre className="whitespace-pre-wrap rounded-xl bg-raised p-3 font-mono text-xs leading-relaxed text-muted">
-                  {aiSuggestion}
-                </pre>
-              </div>
-            )}
+            <AnalysisCard
+              job={aiJob}
+              busy={analysis.busy}
+              error={analysis.error}
+              disabled={!patientId || !biopsyId}
+              mine={Boolean(aiJob && profile && aiJob.created_by_id === profile.id)}
+              onStart={startAnalysis}
+              onCancel={() => void analysis.cancel()}
+            />
 
             {workflow.error && (
               <div className="wg-note wg-note-danger mb-4">
@@ -1656,7 +1576,7 @@ export default function Viewer() {
               {...olgaForm}
               values={formValues}
               onChange={handleFieldChange}
-              disabled={loading || workflow.status === "saving"}
+              disabled={workflow.status === "saving"}
             />
           </div>
 

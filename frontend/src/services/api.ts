@@ -57,6 +57,12 @@ export interface Patient {
   created_at?: string | null;
   /** Dernière activité connue (ISO, UTC) ; `null` si inconnue (US-028). */
   last_activity?: string | null;
+  /** Dernière analyse IA lancée sur le dossier (US-131). */
+  ai_analysis?: {
+    id: number;
+    status: 'en_attente' | 'en_cours' | 'terminee' | 'echouee' | 'annulee' | 'interrompue';
+    percent: number;
+  } | null;
 }
 
 export interface PatientInput {
