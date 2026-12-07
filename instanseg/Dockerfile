@@ -34,4 +34,6 @@ COPY api.py .
 
 EXPOSE 7000
 
-CMD ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "7000"]
+# Le backend enchaîne les deux modèles : une connexion reste parfois
+# inactive plus de 5 s (défaut d'uvicorn) et serait coupée en pleine analyse.
+CMD ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "7000", "--timeout-keep-alive", "120"]

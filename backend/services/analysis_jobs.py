@@ -251,6 +251,22 @@ def _progress(db: Session, job: models.AnalysisJob, percent: int, message: str) 
     db.commit()
 
 
+class _TransportRelance(httpx.HTTPTransport):
+    """Renvoie une fois la requête si le service a fermé la connexion réutilisée.
+
+    Entre deux tuiles, une connexion du pool peut rester inactive le temps
+    de l'autre modèle ; le service la ferme et la requête suivante échoue
+    sans réponse (« Server disconnected »). Les deux appels sont sans effet
+    de bord : les renvoyer est sûr.
+    """
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        try:
+            return super().handle_request(request)
+        except httpx.RemoteProtocolError:
+            return super().handle_request(request)
+
+
 def _segment(client: httpx.Client, png: bytes, pixel_size: Optional[float]) -> list:
     """Noyaux d'une tuile, repère de la tuile :
     [(aire en px, contour [x0, y0, x1, y1…], centre x, centre y, intensité)]."""
@@ -312,8 +328,10 @@ def _run(job_id: int) -> None:
             # de la lame : sert à expliquer les zones suspectes.
             mesures = []
             total = len(liste)
-            with httpx.Client(base_url=config.INSTANSEG_URL, timeout=300.0) as client, httpx.Client(
-                base_url=config.TUMEUR_URL, timeout=600.0
+            with httpx.Client(
+                base_url=config.INSTANSEG_URL, timeout=300.0, transport=_TransportRelance()
+            ) as client, httpx.Client(
+                base_url=config.TUMEUR_URL, timeout=600.0, transport=_TransportRelance()
             ) as client_tumeur:
                 carte, indisponible = CarteTumorale.ouvrir(client_tumeur, (x, y), pixel_size)
                 for index, (tx, ty, tl, th) in enumerate(liste):
