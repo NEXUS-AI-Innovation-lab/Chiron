@@ -7,7 +7,7 @@ gèle pendant le traitement).
 """
 
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 
 import pyvips
 
@@ -17,12 +17,21 @@ TAILLE_PIXEL_MIN_UM = 0.05
 TAILLE_PIXEL_MAX_UM = 5.0
 
 
-def tile_to_dzi(source_path: Path, output_base: Path) -> None:
+def tile_to_dzi(
+    source_path: Path,
+    output_base: Path,
+    on_progress: Optional[Callable[[float], None]] = None,
+) -> None:
     """Découpe une lame en tuiles DZI de 256 px (crée `<base>.dzi` et `<base>_files/`).
 
     Lecture séquentielle : la lame n'est jamais chargée entièrement en RAM.
+    `on_progress` reçoit l'avancement en % (0 à 100), rapporté par pyvips.
     """
-    pyvips.Image.new_from_file(str(source_path), access="sequential").dzsave(
+    image = pyvips.Image.new_from_file(str(source_path), access="sequential")
+    if on_progress is not None:
+        image.set_progress(True)
+        image.signal_connect("eval", lambda _image, progress: on_progress(progress.percent))
+    image.dzsave(
         str(output_base),
         tile_size=256,
         overlap=1,

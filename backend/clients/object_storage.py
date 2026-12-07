@@ -7,7 +7,7 @@ opérations dont Chiron a besoin. Changer de fournisseur S3 (Garage, MinIO,
 AWS...) ne demande donc que de modifier `config.py`.
 """
 
-from typing import Iterator
+from typing import Callable, Iterator, Optional
 
 import boto3
 from botocore.config import Config
@@ -84,9 +84,15 @@ class ObjectStorage:
                 raise
             self.client.create_bucket(Bucket=self.bucket)
 
-    def upload_file(self, key: str, path: str) -> None:
-        """Envoie un fichier local. Les gros fichiers partent en plusieurs morceaux."""
-        self.client.upload_file(str(path), self.bucket, key)
+    def upload_file(
+        self, key: str, path: str, on_bytes: Optional[Callable[[int], None]] = None
+    ) -> None:
+        """Envoie un fichier local. Les gros fichiers partent en plusieurs morceaux.
+
+        `on_bytes` reçoit le nombre d'octets envoyés depuis le dernier appel
+        (suivi de l'import, US-039).
+        """
+        self.client.upload_file(str(path), self.bucket, key, Callback=on_bytes)
 
     def download_file(self, key: str, path: str) -> None:
         """Rapatrie un objet dans un fichier local. Lève une erreur s'il n'existe pas."""

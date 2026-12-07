@@ -1,11 +1,19 @@
 """Routes des lames de biopsie."""
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, UploadFile
+from typing import Optional
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, UploadFile
 from sqlalchemy.orm import Session
 
 import database
-from schemas.biopsies import BiopsySchema
-from services import biopsies, tile_cleanup
+from routers.dependencies import require_user
+from schemas.biopsies import BiopsySchema, ImportProgressSchema
+from services import biopsies, import_progress, tile_cleanup
+from services.auth import CurrentUser
+from services.errors import NotFound
+
+# Identifiant d'import choisi par le front (un UUID, par exemple).
+_IMPORT_ID = r"^[A-Za-z0-9-]{8,64}$"
 
 router = APIRouter(tags=["biopsies"])
 
@@ -16,10 +24,36 @@ router = APIRouter(tags=["biopsies"])
 async def upload_biopsy(
     patient_id: int,
     file: UploadFile = File(...),
+    import_id: Optional[str] = Query(None, pattern=_IMPORT_ID),
     db: Session = Depends(database.get_db),
+    user: CurrentUser = Depends(require_user),
 ):
-    """Importe une lame .svs/.tif/.tiff : stockage S3 puis tuilage DZI."""
-    return await biopsies.import_biopsy(db, patient_id, file)
+    """Importe une lame .svs/.tif/.tiff : stockage S3 puis tuilage DZI.
+
+    Avec `import_id`, l'avancement du traitement se lit sur
+    `GET /imports/{import_id}` pendant l'import (US-039).
+    """
+    if import_id is None:
+        return await biopsies.import_biopsy(db, patient_id, file)
+    import_progress.start(user.id, import_id)
+    try:
+        return await biopsies.import_biopsy(
+            db, patient_id, file, import_progress.Tracker(user.id, import_id)
+        )
+    finally:
+        import_progress.finish(user.id, import_id)
+
+
+@router.get("/imports/{import_id}", response_model=ImportProgressSchema)
+def get_import_progress(
+    import_id: str,
+    user: CurrentUser = Depends(require_user),
+):
+    """Avancement du traitement d'une lame en cours d'import."""
+    progress = import_progress.get(user.id, import_id)
+    if progress is None:
+        raise NotFound("Aucun import en cours sous cet identifiant.")
+    return progress
 
 
 @router.delete("/biopsies/{biopsy_id}")
