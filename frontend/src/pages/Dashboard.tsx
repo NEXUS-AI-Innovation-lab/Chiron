@@ -24,6 +24,7 @@ import { matchesQuery } from '../features/patients/search';
 import SearchField from '../components/ui/SearchField';
 import QueueFilters from '../features/patients/QueueFilters';
 import BulkBar from '../features/patients/BulkBar';
+import QueueSkeleton from '../features/patients/QueueSkeleton';
 import ChoiceMenu from '../components/ui/ChoiceMenu';
 import { QUEUE_SORT_IDS, QUEUE_SORTS, activityTime, type QueueSort } from '../features/patients/activity';
 import { progressRank } from '../features/patients/patientStatus';
@@ -208,7 +209,7 @@ export default function Dashboard() {
           <div>
             <h1 className="wg-h1">Ma file</h1>
             <p className="mt-1 text-[14px] text-muted">
-              {patients.length} dossier{patients.length > 1 ? 's' : ''} · {subtitle}
+              {loading ? subtitle : `${patients.length} dossier${patients.length > 1 ? 's' : ''} · ${subtitle}`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -223,7 +224,7 @@ export default function Dashboard() {
         <QueueFilters
           status={status}
           onStatus={setStatus}
-          counts={counts}
+          counts={loading ? null : counts}
           reviewer={reviewer}
           onReviewer={setReviewer}
           myId={myId}
@@ -258,7 +259,7 @@ export default function Dashboard() {
       </div>
 
       {loading ? (
-        <p className="py-16 text-center text-sm text-muted">Chargement des dossiers…</p>
+        <QueueSkeleton view={view} />
       ) : error ? (
         <div className="wg-card p-6 text-center">
           <p className="mb-4 text-sm text-danger-text">{error}</p>
