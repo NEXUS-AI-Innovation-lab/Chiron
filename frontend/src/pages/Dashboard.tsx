@@ -11,6 +11,7 @@ import GridViewIcon from '@mui/icons-material/GridView';
 import FormatListBulletedIcon from '@mui/icons-material/FormatListBulleted';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import SearchOffIcon from '@mui/icons-material/SearchOff';
+import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import SwapVertIcon from '@mui/icons-material/SwapVert';
 
 import { getPatients, type Patient } from '../services/api';
@@ -25,6 +26,7 @@ import SearchField from '../components/ui/SearchField';
 import QueueFilters from '../features/patients/QueueFilters';
 import BulkBar from '../features/patients/BulkBar';
 import QueueSkeleton from '../features/patients/QueueSkeleton';
+import StateCard from '../components/ui/StateCard';
 import ChoiceMenu from '../components/ui/ChoiceMenu';
 import { QUEUE_SORT_IDS, QUEUE_SORTS, activityTime, type QueueSort } from '../features/patients/activity';
 import { progressRank } from '../features/patients/patientStatus';
@@ -219,44 +221,47 @@ export default function Dashboard() {
         </header>
       )}
 
-      {/* ---------- Barre d'actions ---------- */}
-      <div className="mb-5 flex flex-wrap items-center justify-end gap-2">
-        <QueueFilters
-          status={status}
-          onStatus={setStatus}
-          counts={loading ? null : counts}
-          reviewer={reviewer}
-          onReviewer={setReviewer}
-          myId={myId}
-          filtered={filtersActive || query.trim() !== ''}
-          onClear={clearAll}
-        />
-        {/* Tri et vue restent ensemble si la barre passe sur deux lignes. */}
-        <div className="ml-auto flex items-center gap-2">
-          <ChoiceMenu
-            title="Trier la file"
-            label={
-              <>
-                <SwapVertIcon sx={{ fontSize: 18 }} aria-hidden="true" />
-                <span className="sr-only">Trier : </span>
-                {QUEUE_SORTS.find((s) => s.id === sortBy)?.label}
-              </>
-            }
-            choices={QUEUE_SORTS}
-            value={sortBy}
-            onChange={(id) => setSortBy(id as QueueSort)}
-            align="right"
+      {/* ---------- Barre d'actions ----------
+          Masquée quand la file est vide : des filtres à zéro n'aident pas. */}
+      {(loading || error || patients.length > 0) && (
+        <div className="mb-5 flex flex-wrap items-center justify-end gap-2">
+          <QueueFilters
+            status={status}
+            onStatus={setStatus}
+            counts={loading ? null : counts}
+            reviewer={reviewer}
+            onReviewer={setReviewer}
+            myId={myId}
+            filtered={filtersActive || query.trim() !== ''}
+            onClear={clearAll}
           />
-          <div className="wg-segmented" role="group" aria-label="Affichage de la file">
-            <button type="button" aria-pressed={view === 'cartes'} onClick={() => setView('cartes')}>
-              <GridViewIcon sx={{ fontSize: 16 }} /> Cartes
-            </button>
-            <button type="button" aria-pressed={view === 'tableau'} onClick={() => setView('tableau')}>
-              <FormatListBulletedIcon sx={{ fontSize: 16 }} /> Tableau
-            </button>
+          {/* Tri et vue restent ensemble si la barre passe sur deux lignes. */}
+          <div className="ml-auto flex items-center gap-2">
+            <ChoiceMenu
+              title="Trier la file"
+              label={
+                <>
+                  <SwapVertIcon sx={{ fontSize: 18 }} aria-hidden="true" />
+                  <span className="sr-only">Trier : </span>
+                  {QUEUE_SORTS.find((s) => s.id === sortBy)?.label}
+                </>
+              }
+              choices={QUEUE_SORTS}
+              value={sortBy}
+              onChange={(id) => setSortBy(id as QueueSort)}
+              align="right"
+            />
+            <div className="wg-segmented" role="group" aria-label="Affichage de la file">
+              <button type="button" aria-pressed={view === 'cartes'} onClick={() => setView('cartes')}>
+                <GridViewIcon sx={{ fontSize: 16 }} /> Cartes
+              </button>
+              <button type="button" aria-pressed={view === 'tableau'} onClick={() => setView('tableau')}>
+                <FormatListBulletedIcon sx={{ fontSize: 16 }} /> Tableau
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {loading ? (
         <QueueSkeleton view={view} />
@@ -270,32 +275,43 @@ export default function Dashboard() {
       ) : (
         <>
           {patients.length === 0 ? (
-            <div className="wg-card p-12 text-center">
-              <p className="mb-1 text-sm font-medium text-ink">Aucun dossier pour le moment</p>
-              <p className="mx-auto mb-5 text-[13px] text-muted">
-                Créez un dossier patient, puis importez sa lame ou son examen radiologique.
-              </p>
-              <button onClick={() => setShowAddPatient(true)} className="wg-btn wg-btn-primary">
-                <AddIcon fontSize="small" /> Nouveau patient
-              </button>
-            </div>
+            /* ---------- File vide (planche 13, US-020) ---------- */
+            <StateCard
+              icon={<FolderOutlinedIcon sx={{ fontSize: 36 }} />}
+              title="Aucun dossier pour le moment"
+              actions={
+                <>
+                  <button onClick={() => setShowAddPatient(true)} className="wg-btn wg-btn-primary wg-btn-lg">
+                    <AddIcon fontSize="small" /> Nouveau patient
+                  </button>
+                  <button onClick={() => setUploadFor(true)} className="wg-btn wg-btn-outline wg-btn-lg">
+                    <CloudUploadOutlinedIcon fontSize="small" /> Importer une imagerie
+                  </button>
+                </>
+              }
+            >
+              Créez un dossier patient, puis importez sa lame ou son examen radiologique.
+            </StateCard>
           ) : visible.length === 0 ? (
-            <div className="wg-card p-12 text-center" role="status">
-              <SearchOffIcon sx={{ fontSize: 32 }} className="mb-2 text-faint" />
-              <p className="mb-1 text-[15px] font-semibold text-ink">
-                {query.trim()
+            /* ---------- Recherche ou filtres sans résultat ---------- */
+            <StateCard
+              icon={<SearchOffIcon sx={{ fontSize: 36 }} />}
+              tone="muted"
+              title={
+                query.trim()
                   ? `Aucun dossier ne correspond à « ${query.trim()} »${filtersActive ? ' avec ces filtres' : ''}`
-                  : 'Aucun dossier ne correspond à ces filtres'}
-              </p>
-              <p className="mx-auto mb-5 text-[13px] text-muted">
-                {query.trim()
-                  ? 'Vérifiez l’orthographe, ou cherchez par numéro de dossier (P-0042).'
-                  : 'Élargissez le statut ou le relecteur pour retrouver vos dossiers.'}
-              </p>
-              <button onClick={clearAll} className="wg-btn wg-btn-secondary">
-                {query.trim() && !filtersActive ? 'Effacer la recherche' : 'Afficher toute la file'}
-              </button>
-            </div>
+                  : 'Aucun dossier ne correspond à ces filtres'
+              }
+              actions={
+                <button onClick={clearAll} className="wg-btn wg-btn-secondary wg-btn-lg">
+                  {query.trim() && !filtersActive ? 'Effacer la recherche' : 'Afficher toute la file'}
+                </button>
+              }
+            >
+              {query.trim()
+                ? 'Vérifiez l’orthographe, ou cherchez par numéro de dossier (P-0042).'
+                : 'Élargissez le statut ou le relecteur pour retrouver vos dossiers.'}
+            </StateCard>
           ) : view === 'tableau' ? (
             <PatientTable
               patients={visible}
@@ -319,7 +335,7 @@ export default function Dashboard() {
             </div>
           )}
 
-          <IndicatorStrip indicators={indicators} />
+          {patients.length > 0 && <IndicatorStrip indicators={indicators} />}
         </>
       )}
 
