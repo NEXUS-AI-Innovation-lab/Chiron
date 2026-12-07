@@ -21,7 +21,7 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import ZoomInIcon from "@mui/icons-material/ZoomIn";
 import ZoomOutIcon from "@mui/icons-material/ZoomOut";
-import PersonIcon from "@mui/icons-material/Person";
+import CloseIcon from "@mui/icons-material/Close";
 
 import OlgaFormPanel from "../features/workflow/components/OlgaFormPanel";
 import WorkflowStepper from "../features/workflow/components/WorkflowStepper";
@@ -78,7 +78,9 @@ export default function Viewer() {
   const isAnnotationMode = !!extractionId;
 
   const [loading, setLoading] = useState(false);
-  const [showSidebar, setShowSidebar] = useState(isAnnotationMode);
+  // Panneau ouvert d'emblée (planche 05) : le compte rendu, ou en mode
+  // création le bouton qui crée le dossier d'analyse.
+  const [showSidebar, setShowSidebar] = useState(true);
   const [aiSuggestion, setAiSuggestion] = useState<string | null>(null);
   const [aiContours, setAiContours] = useState<InstanSegContour[]>([]);
   const [showAiPoints, setShowAiPoints] = useState(true);
@@ -149,6 +151,14 @@ export default function Viewer() {
         prefixUrl: "https://openseadragon.github.io/openseadragon/images/",
         tileSources: finalTileSource,
         showNavigator: !isAnnotationMode,
+        // Mini-carte de la planche 05 : vignette sombre, zone vue en vert.
+        navigatorPosition: "TOP_RIGHT",
+        navigatorWidth: "200px",
+        navigatorHeight: "128px",
+        navigatorBackground: "#0c1117",
+        navigatorOpacity: 1,
+        navigatorBorderColor: "transparent",
+        navigatorDisplayRegionColor: "#10b981",
         // Nos propres boutons de zoom et de deplacement remplacent ceux
         // d'OpenSeadragon : les afficher ferait doublon, et leurs images sont
         // chargees depuis un CDN externe (cassees sur un reseau ferme).
@@ -1375,184 +1385,214 @@ export default function Viewer() {
             })()}
         </div>
 
-        {/* ---------- Repère de position, en haut à gauche ----------
-            Pas de barre de navigation ici : l'écran appartient à l'image.
-            Mais le praticien doit toujours savoir QUEL dossier il regarde et
-            comment en sortir, d'où un retour explicitement libellé. */}
-        <div className="wg-overlay-bar absolute left-4 top-4 z-20 flex items-center gap-1 p-1.5">
+        {/* ---------- Repère de position, en haut à gauche (planche 05) ----------
+            Pas de barre de navigation : l'écran appartient à l'image. Le
+            praticien voit toujours QUEL dossier il regarde et comment en
+            sortir (le bouton est nommé pour les lecteurs d'écran). */}
+        <div className="wg-overlay-bar absolute left-4 top-4 z-20 flex max-w-[360px] items-center gap-3 p-1.5 pr-5">
           <button
             onClick={() => navigate("/dashboard")}
-            className="wg-overlay-btn"
-            title="Revenir à la liste des dossiers"
+            className="wg-overlay-btn shrink-0 bg-white/10 text-overlay-ink"
+            title="Retour à la file"
+            aria-label="Retour à la file"
           >
-            <ArrowBackIcon fontSize="small" /> Dossiers
+            <ArrowBackIcon fontSize="small" />
           </button>
-          <span className="wg-overlay-sep" />
-          <div className="px-2">
-            <div className="text-[13px] font-semibold leading-tight text-overlay-ink">
+          <div className="min-w-0">
+            <div className="truncate text-[14px] font-semibold leading-tight text-overlay-ink">
               {patientName}
             </div>
-            <div className="wg-id leading-tight text-overlay-muted">{folderId}</div>
+            <div className="truncate text-[12px] leading-snug text-overlay-muted">
+              <span className="wg-id">{folderId}</span>
+              {isAnnotationMode ? ` · ${labelInput || "extraction"}` : " · lame entière"}
+            </div>
           </div>
         </div>
 
-        {/* ---------- Légende de collaboration ----------
-            La couleur d'un tracé indique son auteur : c'est l'information
-            centrale d'une plateforme partagée entre médecins. */}
-        <div className="wg-overlay-bar pointer-events-none absolute left-4 top-[74px] z-20 p-3">
-          <div className="mb-2 flex items-center gap-1.5 text-xs text-overlay-muted">
-            <PersonIcon sx={{ fontSize: 13 }} /> Auteurs des tracés
-          </div>
-          <div className="mb-1 flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#10b981]" />
-            <span className="text-xs text-overlay-ink">Moi ({currentUser})</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#f59e0b]" />
-            <span className="text-xs text-overlay-ink">Collègues</span>
-          </div>
-        </div>
-
-        {/* ---------- Barre d'outils, en bas ---------- */}
-        <div className="pointer-events-none absolute bottom-6 left-1/2 z-20 flex -translate-x-1/2 gap-3">
-          {/* Navigation dans l'image et tracés */}
-          <div className="wg-overlay-bar pointer-events-auto flex items-center gap-0.5 p-1.5">
+        {/* ---------- Analyse assistée, en haut à droite ----------
+            Sous la mini-carte quand elle est affichée (mode création). */}
+        <div
+          className={`pointer-events-none absolute right-4 z-20 flex flex-col items-end gap-2 ${
+            isAnnotationMode ? "top-4" : "top-[160px]"
+          }`}
+        >
+          {isAnnotationMode && (
             <button
-              onClick={() => setCurrentTool("move")}
-              data-active={currentTool === "move"}
-              className="wg-overlay-btn"
-              title="Déplacer l'image"
+              onClick={handleAiAnalysis}
+              disabled={loading}
+              data-active="true"
+              className="wg-overlay-action pointer-events-auto font-semibold"
+              title="Lance ou relance la segmentation InstanSeg sur la zone"
             >
-              <PanToolIcon fontSize="small" />
+              <SmartToyIcon fontSize="small" />
+              {loading ? "Analyse…" : aiSuggestion ? "Relancer l'analyse IA" : "Analyse IA"}
             </button>
-            <button onClick={handleZoomIn} className="wg-overlay-btn" title="Zoom avant">
-              <ZoomInIcon fontSize="small" />
-            </button>
-            <button onClick={handleZoomOut} className="wg-overlay-btn" title="Zoom arrière">
-              <ZoomOutIcon fontSize="small" />
-            </button>
-
-            <span className="wg-overlay-sep" />
-
-            <button
-              onClick={() => setCurrentTool("rect")}
-              data-active={currentTool === "rect"}
-              className="wg-overlay-btn"
-              title="Tracer un rectangle"
+          )}
+          {isAnnotationMode && aiSuggestion && (
+            <div
+              role="group"
+              aria-label="Points détectés par l'IA"
+              className="wg-overlay-bar pointer-events-auto flex items-center gap-0.5 p-1"
             >
-              <CropSquareIcon fontSize="small" />
-            </button>
-            {isAnnotationMode && (
-              <>
-                <button
-                  onClick={() => setCurrentTool("circle")}
-                  data-active={currentTool === "circle"}
-                  className="wg-overlay-btn"
-                  title="Tracer un cercle"
-                >
-                  <RadioButtonUncheckedIcon fontSize="small" />
-                </button>
-                <button
-                  onClick={() => {
-                    setCurrentTool("polygon");
-                    setPolyPoints([]);
-                  }}
-                  data-active={currentTool === "polygon"}
-                  className="wg-overlay-btn"
-                  title="Tracer un polygone"
-                >
-                  <PolylineIcon fontSize="small" />
-                </button>
-                <button
-                  onClick={() => {
-                    setCurrentTool("text");
-                    setPendingTextPos(null);
-                  }}
-                  data-active={currentTool === "text"}
-                  className="wg-overlay-btn"
-                  title="Ajouter un texte"
-                >
-                  <TextFieldsIcon fontSize="small" />
-                </button>
-
-                <span className="wg-overlay-sep" />
-
-                <button
-                  onClick={() => setShowTexts(!showTexts)}
-                  className="wg-overlay-btn"
-                  title={showTexts ? "Masquer les textes" : "Afficher les textes"}
-                >
-                  {showTexts ? <VisibilityIcon fontSize="small" /> : <VisibilityOffIcon fontSize="small" />}
-                </button>
-              </>
-            )}
-          </div>
-
-          {/* Actions sur les tracés */}
-          <div className="wg-overlay-bar pointer-events-auto flex items-center gap-0.5 p-1.5">
-            <button
-              onClick={handleDownloadSnapshot}
-              className="wg-overlay-btn"
-              title="Capturer la vue courante en image"
-            >
-              <CameraAltIcon fontSize="small" />
-            </button>
-            {shapes.length > 0 && (
               <button
-                onClick={handleUndo}
-                className="wg-overlay-btn"
-                title="Annuler le dernier tracé"
+                onClick={() => setShowAiPoints(true)}
+                aria-pressed={showAiPoints}
+                className={`wg-overlay-seg ${showAiPoints ? "wg-overlay-seg-on" : ""}`}
               >
-                <UndoIcon fontSize="small" />
+                Points
               </button>
-            )}
-            {shapes.length > 0 && (
               <button
-                onClick={handleDeleteAll}
-                className="wg-overlay-btn hover:text-[#ff9c9c]"
-                title="Effacer tous les tracés"
+                onClick={() => setShowAiPoints(false)}
+                aria-pressed={!showAiPoints}
+                className={`wg-overlay-seg ${!showAiPoints ? "wg-overlay-seg-on" : ""}`}
               >
-                <DeleteForeverIcon fontSize="small" />
+                Masquer
               </button>
-            )}
-          </div>
-
-          {/* Analyse assistée et compte rendu */}
-          <div className="pointer-events-auto flex gap-2">
-            {isAnnotationMode && (
-              <>
-                <button
-                  onClick={handleAiAnalysis}
-                  disabled={loading}
-                  className="wg-overlay-action"
-                  title="Lance ou relance la segmentation InstanSeg sur la zone"
-                >
-                  <SmartToyIcon fontSize="small" />
-                  {loading ? "Analyse…" : aiSuggestion ? "Relancer l'IA" : "Analyse IA"}
-                </button>
-                {aiSuggestion && (
-                  <button
-                    onClick={() => setShowAiPoints(!showAiPoints)}
-                    data-active={showAiPoints}
-                    className="wg-overlay-action"
-                    title={showAiPoints ? "Masquer les points IA" : "Afficher les points IA"}
-                  >
-                    {showAiPoints ? <VisibilityIcon fontSize="small" /> : <VisibilityOffIcon fontSize="small" />}
-                  </button>
-                )}
-              </>
-            )}
-
+            </div>
+          )}
+          {!showSidebar && (
             <button
-              onClick={() => setShowSidebar(!showSidebar)}
-              data-active={!showSidebar}
-              className="wg-overlay-action"
-              title={showSidebar ? "Masquer le compte rendu" : "Afficher le compte rendu"}
+              onClick={() => setShowSidebar(true)}
+              className="wg-overlay-action pointer-events-auto"
+              title="Afficher le panneau"
             >
               <DescriptionIcon fontSize="small" />
-              {showSidebar ? "Masquer" : "Compte rendu"}
+              {isAnnotationMode ? "Compte rendu" : "Nouvelle extraction"}
             </button>
+          )}
+        </div>
+
+        {/* ---------- Légende de collaboration, en bas à gauche ----------
+            La couleur d'un tracé indique son auteur : c'est l'information
+            centrale d'une plateforme partagée entre médecins. */}
+        <div className="wg-overlay-card pointer-events-none absolute bottom-[88px] left-4 z-20 px-4 py-3">
+          <div className="mb-2 text-center text-[12px] font-semibold text-overlay-ink">
+            Auteurs des tracés
           </div>
+          <div className="flex items-center gap-4 text-[12px] text-overlay-ink">
+            <span className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#10b981]" /> Moi ({currentUser})
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#f59e0b]" /> Collègues
+            </span>
+          </div>
+        </div>
+
+        {/* ---------- Pilule d'outils, en bas au centre ---------- */}
+        <div
+          role="toolbar"
+          aria-label="Outils de la lame"
+          className="wg-overlay-bar absolute bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 p-1.5"
+        >
+          <button
+            onClick={() => setCurrentTool("move")}
+            data-active={currentTool === "move"}
+            aria-pressed={currentTool === "move"}
+            className="wg-overlay-btn"
+            title="Déplacer l'image"
+            aria-label="Déplacer l'image"
+          >
+            <PanToolIcon fontSize="small" />
+          </button>
+          <button onClick={handleZoomIn} className="wg-overlay-btn" title="Zoom avant" aria-label="Zoom avant">
+            <ZoomInIcon fontSize="small" />
+          </button>
+          <button onClick={handleZoomOut} className="wg-overlay-btn" title="Zoom arrière" aria-label="Zoom arrière">
+            <ZoomOutIcon fontSize="small" />
+          </button>
+
+          <span className="wg-overlay-sep" />
+
+          <button
+            onClick={() => setCurrentTool("rect")}
+            data-active={currentTool === "rect"}
+            aria-pressed={currentTool === "rect"}
+            className="wg-overlay-btn"
+            title={isAnnotationMode ? "Tracer un rectangle" : "Délimiter la zone à extraire"}
+            aria-label={isAnnotationMode ? "Tracer un rectangle" : "Délimiter la zone à extraire"}
+          >
+            <CropSquareIcon fontSize="small" />
+          </button>
+          {isAnnotationMode && (
+            <>
+              <button
+                onClick={() => setCurrentTool("circle")}
+                data-active={currentTool === "circle"}
+                aria-pressed={currentTool === "circle"}
+                className="wg-overlay-btn"
+                title="Tracer un cercle"
+                aria-label="Tracer un cercle"
+              >
+                <RadioButtonUncheckedIcon fontSize="small" />
+              </button>
+              <button
+                onClick={() => {
+                  setCurrentTool("polygon");
+                  setPolyPoints([]);
+                }}
+                data-active={currentTool === "polygon"}
+                aria-pressed={currentTool === "polygon"}
+                className="wg-overlay-btn"
+                title="Tracer un polygone"
+                aria-label="Tracer un polygone"
+              >
+                <PolylineIcon fontSize="small" />
+              </button>
+              <button
+                onClick={() => {
+                  setCurrentTool("text");
+                  setPendingTextPos(null);
+                }}
+                data-active={currentTool === "text"}
+                aria-pressed={currentTool === "text"}
+                className="wg-overlay-btn"
+                title="Ajouter un texte"
+                aria-label="Ajouter un texte"
+              >
+                <TextFieldsIcon fontSize="small" />
+              </button>
+              <button
+                onClick={() => setShowTexts(!showTexts)}
+                className="wg-overlay-btn"
+                title={showTexts ? "Masquer les textes" : "Afficher les textes"}
+                aria-label={showTexts ? "Masquer les textes" : "Afficher les textes"}
+              >
+                {showTexts ? <VisibilityIcon fontSize="small" /> : <VisibilityOffIcon fontSize="small" />}
+              </button>
+            </>
+          )}
+
+          <span className="wg-overlay-sep" />
+
+          {/* Toujours présents, grisés sans tracé : la pilule ne change pas
+              de largeur sous la souris. */}
+          <button
+            onClick={handleUndo}
+            disabled={shapes.length === 0}
+            className="wg-overlay-btn"
+            title="Annuler le dernier tracé"
+            aria-label="Annuler le dernier tracé"
+          >
+            <UndoIcon fontSize="small" />
+          </button>
+          <button
+            onClick={handleDeleteAll}
+            disabled={shapes.length === 0}
+            className="wg-overlay-btn hover:text-[#ff9c9c]"
+            title="Effacer tous mes tracés"
+            aria-label="Effacer tous mes tracés"
+          >
+            <DeleteForeverIcon fontSize="small" />
+          </button>
+          <button
+            onClick={handleDownloadSnapshot}
+            className="wg-overlay-btn"
+            title="Capturer la vue courante en image"
+            aria-label="Capturer la vue courante en image"
+          >
+            <CameraAltIcon fontSize="small" />
+          </button>
         </div>
       </div>
 
@@ -1587,18 +1627,28 @@ export default function Viewer() {
           une zone de LECTURE et de SAISIE, pas d'observation. */}
       {showSidebar && !showSuccessModal && (
         <aside className="z-20 flex w-[450px] flex-col border-l border-line bg-surface">
-          <div className="border-b border-line px-5 py-4">
-            <h2 className="wg-h2">
-              {isAnnotationMode ? "Compte rendu anatomopathologique" : "Nouvelle extraction"}
+          <div className="relative border-b border-line px-6 py-5 pr-16">
+            <button
+              type="button"
+              onClick={() => setShowSidebar(false)}
+              className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-raised hover:text-ink"
+              title="Masquer le panneau"
+              aria-label="Masquer le panneau"
+            >
+              <CloseIcon fontSize="small" />
+            </button>
+            <h2 className="wg-panel-title">
+              {isAnnotationMode ? "Compte rendu" : "Nouvelle extraction"}
             </h2>
-            <p className="wg-sub mt-0.5">
-              {patientName}, dossier <span className="wg-id">{folderId}</span>
+            <p className="mt-0.5 text-[13px] text-muted">
+              {isAnnotationMode ? "Anatomopathologie · " : ""}
+              {patientName} · <span className="wg-id">{folderId}</span>
             </p>
           </div>
 
           {!isAnnotationMode ? (
             /* ---------- Mode création : pas de formulaire OLGA ---------- */
-            <div className="wg-scroll flex-1 overflow-y-auto p-5">
+            <div className="wg-scroll flex-1 overflow-y-auto px-6 py-5">
               <div className="mb-5">
                 <label className="wg-label" htmlFor="extraction-label">
                   Nom de l'extraction
@@ -1618,15 +1668,24 @@ export default function Viewer() {
             </div>
           ) : (
             /* ---------- Mode annotation : workflow OLGA ---------- */
-            <div className="wg-scroll flex-1 overflow-y-auto p-5">
+            <div className="wg-scroll flex-1 overflow-y-auto px-6 py-5">
+              {/* Avancement du dossier, tel que le serveur le connaît */}
+              {workflow.state && (
+                <WorkflowStepper
+                  state={workflow.state}
+                  onSelect={workflow.goToStep}
+                  disabled={workflow.status === "saving"}
+                />
+              )}
+
               {aiSuggestion && (
-                <div className="mb-5 rounded-lg border border-line bg-raised p-4">
-                  <h3 className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-ink">
-                    <SmartToyIcon sx={{ fontSize: 16 }} /> Analyse InstanSeg
+                <div className="mb-5 rounded-2xl border border-line bg-surface p-4 shadow-[var(--wg-shadow-card)]">
+                  <h3 className="wg-panel-section mb-2 flex items-center gap-2">
+                    <SmartToyIcon sx={{ fontSize: 18 }} className="text-accent-text" /> Analyse InstanSeg
                   </h3>
                   {/* Aide au diagnostic, jamais un diagnostic : la mesure est
                       présentée telle quelle, sans interprétation. */}
-                  <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-muted">
+                  <pre className="whitespace-pre-wrap rounded-xl bg-raised p-3 font-mono text-xs leading-relaxed text-muted">
                     {aiSuggestion}
                   </pre>
                 </div>
@@ -1645,14 +1704,6 @@ export default function Viewer() {
                 />
               </div>
 
-              {/* Avancement du dossier, tel que le serveur le connaît */}
-              {workflow.state && (
-                <WorkflowStepper
-                  state={workflow.state}
-                  onSelect={workflow.goToStep}
-                  disabled={workflow.status === "saving"}
-                />
-              )}
 
               {workflow.error && (
                 <div className="wg-note wg-note-danger mb-4">
@@ -1690,12 +1741,12 @@ export default function Viewer() {
           )}
 
           {/* ---------- Actions du panneau ---------- */}
-          <div className="flex gap-2 border-t border-line px-5 py-4">
+          <div className="flex gap-2 border-t border-line px-6 py-4">
             {!isAnnotationMode ? (
               <button
                 onClick={handleSaveAction}
                 disabled={loading}
-                className="wg-btn wg-btn-primary flex-1"
+                className="wg-btn wg-btn-primary wg-btn-lg flex-1"
               >
                 {loading ? "Création…" : "Créer le dossier d'analyse"}
               </button>
@@ -1705,7 +1756,7 @@ export default function Viewer() {
                   <button
                     onClick={handlePrevWorkflowStep}
                     disabled={workflow.status === "saving"}
-                    className="wg-btn wg-btn-secondary"
+                    className="wg-btn wg-btn-secondary wg-btn-lg"
                   >
                     Retour
                   </button>
@@ -1714,13 +1765,13 @@ export default function Viewer() {
                 <button
                   onClick={handleNextWorkflowStep}
                   disabled={workflow.status === "saving" || !olgaForm.schema}
-                  className="wg-btn wg-btn-primary flex-1"
+                  className="wg-btn wg-btn-primary wg-btn-lg flex-1"
                 >
                   {workflow.status === "saving"
                     ? "Enregistrement…"
                     : currentStep + 1 < STEP_COUNT
-                      ? `Valider l'étape ${currentStep + 1}/${STEP_COUNT}`
-                      : `Valider l'étape ${STEP_COUNT}/${STEP_COUNT}`}
+                      ? `Valider l'étape ${currentStep + 1} sur ${STEP_COUNT}`
+                      : `Valider l'étape ${STEP_COUNT} sur ${STEP_COUNT}`}
                 </button>
 
                 {isWorkflowFinished && (
