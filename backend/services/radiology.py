@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 import requests
 from fastapi import UploadFile
@@ -110,6 +110,50 @@ async def import_dicom(db: Session, patient_id: int, file: UploadFile) -> models
         raise UpstreamError(f"Orthanc indisponible : {error}")
     finally:
         await file.close()
+
+
+def _first_value(dicom_json: Dict[str, Any], tag: str) -> str:
+    """Première valeur d'un tag dans le JSON DICOMweb, ou chaîne vide."""
+    values = dicom_json.get(tag, {}).get("Value")
+    return str(values[0]) if values else ""
+
+
+async def search_patient_studies(db: Session, patient_id: int) -> List[Dict[str, str]]:
+    """Études d'un dossier, interrogées en QIDO-RS (US-047).
+
+    Le lien dossier -> étude reste celui de la base Chiron. On ne cherche PAS
+    par `PatientID` DICOM : cet identifiant vient du fichier, pas de Chiron, et
+    des fichiers anonymisés partagent le même (« 0 »), ce qui mélangerait des
+    patients dans un dossier. Chaque étude rattachée est donc demandée par son
+    StudyInstanceUID.
+    """
+    patient = get_patient(db, patient_id)
+    studies: List[Dict[str, str]] = []
+    try:
+        for attached in patient.radiology_studies:
+            orthanc_study = await run_in_threadpool(
+                orthanc.get_study, attached.orthanc_study_id
+            )
+            study_uid = orthanc_study.get("MainDicomTags", {}).get("StudyInstanceUID")
+            if not study_uid:
+                continue  # étude absente d'Orthanc : rien à interroger
+            found = await run_in_threadpool(
+                orthanc.search_studies,
+                StudyInstanceUID=study_uid,
+                includefield="00081030",  # description : absente par défaut
+            )
+            for tags in found:
+                studies.append(
+                    {
+                        "study_instance_uid": _first_value(tags, "0020000D"),
+                        "modalities": "/".join(tags.get("00080061", {}).get("Value", [])),
+                        "date": _first_value(tags, "00080020"),
+                        "description": _first_value(tags, "00081030"),
+                    }
+                )
+    except requests.RequestException as error:
+        raise UpstreamError(f"Orthanc indisponible : {error}")
+    return studies
 
 
 def _get_by_orthanc_id(db: Session, study_id: str) -> models.RadiologyStudy:

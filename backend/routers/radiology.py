@@ -1,10 +1,12 @@
 """Routes des examens radiologiques (DICOM / Orthanc)."""
 
+from typing import List
+
 from fastapi import APIRouter, Depends, File, UploadFile
 from sqlalchemy.orm import Session
 
 import database
-from schemas.radiology import RadiologySchema, ReportPayload
+from schemas.radiology import QidoStudySchema, RadiologySchema, ReportPayload
 from services import radiology
 
 router = APIRouter(tags=["radiology"])
@@ -22,6 +24,17 @@ async def upload_radiology(
 ):
     """Importe un fichier .dcm dans Orthanc et le rattache au dossier."""
     return await radiology.import_dicom(db, patient_id, file)
+
+
+@router.get(
+    "/patients/{patient_id}/radiology-studies/qido",
+    response_model=List[QidoStudySchema],
+)
+async def search_patient_studies(
+    patient_id: int, db: Session = Depends(database.get_db)
+):
+    """Études du dossier, interrogées en QIDO-RS auprès d'Orthanc."""
+    return await radiology.search_patient_studies(db, patient_id)
 
 
 @router.get("/radiology/{study_id}/report")
