@@ -931,18 +931,32 @@ cause de `<StrictMode>` qui monte deux fois.
 
 ```
 1. GET http://localhost:8002/radiology/{studyId}/report     ← ⚠️ URL EN DUR
-2. GET /orthanc/studies/{studyId}/instances                 ← proxy Vite
-3. dicomUrl = `wadouri:${origin}/orthanc/instances/${id}/file`
-4. cornerstone.enable(element)
-5. addToolForElement × 9  (Wwwc, Zoom, Pan, ZoomMouseWheel, Length,
+2. getUids(studyId)                                         ← proxy Vite
+     GET /orthanc/studies/{studyId}                → StudyInstanceUID
+     GET /orthanc/dicom-web/studies/{uid}/series   → SeriesInstanceUID (QIDO-RS)
+     GET .../series/{uid}/instances                → SOPInstanceUID    (QIDO-RS)
+3. GET .../instances/{sop}/metadata → métadonnées de l'instance
+4. dicomUrl = `wadors:${origin}/orthanc/dicom-web/studies/{uid}/series/{uid}
+                       /instances/{uid}/frames/1`
+   metaDataManager.add(dicomUrl, metadata)   ← même clé que loadImage
+5. cornerstone.enable(element)
+6. addToolForElement × 9  (Wwwc, Zoom, Pan, ZoomMouseWheel, Length,
                            RectangleRoi, EllipticalRoi, Eraser, ArrowAnnotate)
-6. cornerstone.loadImage(dicomUrl) → displayImage
-7. setToolActive : ZoomMouseWheel (molette) + Wwwc (bouton gauche)
-8. Restaurer les annotations depuis dbData.annotations
+7. cornerstone.loadImage(dicomUrl) → displayImage
+8. setToolActive : ZoomMouseWheel (molette) + Wwwc (bouton gauche)
+9. Restaurer les annotations depuis dbData.annotations
 ```
 
-**`wadouri:`** est le préfixe de schéma de `cornerstone-wado-image-loader` : il
-lui indique de télécharger l'URL puis de la parser avec `dicom-parser`.
+**`wadors:`** est le préfixe de schéma de `cornerstone-wado-image-loader` pour
+DICOMweb (WADO-RS). L'URL `.../frames/1` ne renvoie que les **pixels** : le
+chargeur a donc besoin des **métadonnées** (taille, encodage), enregistrées à
+part avec `metaDataManager.add` sous le même `imageId`. Les identifiants
+internes d'Orthanc ne servent qu'à retrouver les UID DICOM de l'étude.
+
+> ⚠️ Seule la **première instance de la première série** est chargée. Le
+> défilement des coupes relève d'une autre story. Les annotations enregistrées
+> avant le passage à WADO-RS portaient un `imageId` `wadouri:` et ne se
+> rattachent plus à l'image.
 
 **Les 8 outils exposés**
 

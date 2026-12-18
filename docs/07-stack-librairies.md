@@ -365,7 +365,7 @@ Documentation : https://openseadragon.github.io/docs/
 | `cornerstone-core` | Moteur de rendu : `enable`, `loadImage`, `displayImage`, `updateImage` |
 | `cornerstone-tools` | Les outils interactifs et leur état |
 | `cornerstone-math` | Géométrie (vecteurs, matrices) — **dépendance de tools** |
-| `cornerstone-wado-image-loader` | Récupère un DICOM par HTTP (`wadouri:`) et le décode |
+| `cornerstone-wado-image-loader` | Récupère une image DICOM par HTTP (`wadors:`, DICOMweb) et la décode |
 | `dicom-parser` | Parse le format binaire DICOM — **dépendance du loader** |
 | `hammerjs` | Gestes tactiles — **dépendance de tools** |
 
@@ -403,15 +403,20 @@ cornerstone.updateImage(element);                         // 4. redessiner
 cornerstone.disable(element);                             // 5. nettoyer (cleanup)
 ```
 
-**L'URL `wadouri:`**
+**L'URL `wadors:`**
 
 ```tsx
-const dicomUrl = `wadouri:${window.location.origin}/orthanc/instances/${id}/file`;
-//                ↑ schéma reconnu par le loader
+const base = `${window.location.origin}/orthanc/dicom-web/studies/${studyUid}`
+           + `/series/${seriesUid}/instances/${sopUid}`;
+const dicomUrl = `wadors:${base}/frames/1`;
+//                ↑ schéma DICOMweb (WADO-RS)
+cornerstoneWADOImageLoader.wadors.metaDataManager.add(dicomUrl, metadata);
 ```
 
-Le préfixe indique à `cornerstone-wado-image-loader` de télécharger l'URL puis de
-la parser avec `dicom-parser`.
+Le préfixe indique à `cornerstone-wado-image-loader` d'interroger un serveur
+DICOMweb. `/frames/1` ne renvoie que les pixels : les métadonnées de l'instance
+(`.../metadata`) doivent être enregistrées avec `metaDataManager.add`, sous le
+**même** `imageId`. Les UID (étude, série, instance) sont retrouvés par QIDO-RS.
 
 **Enregistrer et activer des outils**
 
@@ -471,7 +476,7 @@ cornerstone.updateImage(element);
 ```
 
 > ⚠️ **`globalImageIdSpecificToolStateManager` est GLOBAL.** L'état est indexé
-> par `imageId` (l'URL WADO). Écraser `toolState` entièrement, comme le fait la
+> par `imageId` (l'URL `wadors:`). Écraser `toolState` entièrement, comme le fait la
 > restauration, **remplace l'état de toutes les images chargées** dans la
 > session. Avec une seule étude à la fois, ça passe.
 

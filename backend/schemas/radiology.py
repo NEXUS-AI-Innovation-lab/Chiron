@@ -17,6 +17,15 @@ class RadiologySchema(BaseModel):
     date: str
 
 
+class QidoStudySchema(BaseModel):
+    """Étude d'un patient telle que la renvoie la recherche QIDO-RS d'Orthanc."""
+
+    study_instance_uid: str
+    modalities: str
+    date: str
+    description: str
+
+
 class ReportPayload(BaseModel):
     """Compte-rendu radiologique et annotations sérialisées du viewer."""
 

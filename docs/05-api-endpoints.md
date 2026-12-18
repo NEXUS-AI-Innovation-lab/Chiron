@@ -28,6 +28,7 @@ l'utilisateur connecté. Détail : [16 — Supabase](16-supabase.md), §6.
 | 5 | `DELETE` | `/patients/{patient_id}` | [Patients](#patients) |
 | 6 | `POST` | `/patients/{patient_id}/upload-biopsy` | [Imagerie](#imagerie) |
 | 7 | `POST` | `/patients/{patient_id}/upload-radiology` | [Imagerie](#imagerie) |
+| 7 bis | `GET` | `/patients/{patient_id}/radiology-studies/qido` | [Imagerie](#imagerie) |
 | 8 | `DELETE` | `/biopsies/{biopsy_id}` | [Imagerie](#imagerie) |
 | 9 | `DELETE` | `/radiology-studies/{study_id}` | [Imagerie](#imagerie) |
 | 10 | `GET` | `/radiology/{study_id}/report` | [Compte rendu radio](#compte-rendu-radiologique) |
@@ -313,6 +314,33 @@ Import d'un DICOM : relais vers Orthanc + lecture des métadonnées réelles.
 **Robustesse :** si la lecture des tags d'étude ou de la modalité échoue,
 l'import **continue** avec des valeurs de repli — seul l'échec du `ParentStudy`
 est bloquant.
+
+---
+
+### 7 bis. `GET /patients/{patient_id}/radiology-studies/qido`
+
+Recherche en **QIDO-RS** (DICOMweb) les études rattachées au dossier.
+
+Pour chaque étude du dossier, Chiron lit son `StudyInstanceUID` dans Orthanc
+puis l'interroge sur `/dicom-web/studies`. La recherche se fait **par UID
+d'étude** et non par `PatientID` DICOM : cet identifiant vient du fichier, pas
+de Chiron, et des fichiers anonymisés partagent le même (par exemple `0`), ce
+qui mélangerait des patients. Le lien dossier-étude reste dans la base Chiron.
+
+**Réponse 200**
+```json
+[{ "study_instance_uid": "1.2.840.113619.2.176.2025.1499492.7391.1171285944.390",
+   "modalities": "MR", "date": "20070101", "description": "Knee (R)" }]
+```
+
+Liste vide si le dossier n'a pas d'examen. Aucun fichier DICOM n'est copié.
+
+**Erreurs**
+
+| Code | Message |
+|---|---|
+| `404` | `"Patient introuvable"` |
+| `502` | `"Orthanc indisponible"` |
 
 ---
 

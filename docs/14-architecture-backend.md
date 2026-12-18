@@ -285,6 +285,7 @@ le `lifespan`.
 | POST | `/patients/{patient_id}/upload-biopsy` | `routers/biopsies.py` | `services/biopsies.import_biopsy` |
 | DELETE | `/biopsies/{biopsy_id}` | `routers/biopsies.py` | `services/biopsies.delete_biopsy` |
 | POST | `/patients/{patient_id}/upload-radiology` | `routers/radiology.py` | `services/radiology.import_dicom` |
+| GET | `/patients/{patient_id}/radiology-studies/qido` | `routers/radiology.py` | `services/radiology.search_patient_studies` |
 | GET | `/radiology/{study_id}/report` | `routers/radiology.py` | `services/radiology.get_report` |
 | POST | `/radiology/{study_id}/report` | `routers/radiology.py` | `services/radiology.save_report` |
 | DELETE | `/radiology-studies/{study_id}` | `routers/radiology.py` | `services/radiology.detach_study` |

@@ -45,6 +45,34 @@ function configureCornerstone() {
   isConfigured = true;
 }
 
+// Retrouve les UID DICOM d'une étude à partir de son id Orthanc
+async function getUids(orthancStudyId: string) {
+  // 1. Le pont : id Orthanc -> StudyInstanceUID
+  const studyRes = await fetch(`/orthanc/studies/${orthancStudyId}`);
+  if (!studyRes.ok) throw new Error("Erreur de connexion API Orthanc");
+  const study = await studyRes.json();
+  const studyUid = study.MainDicomTags.StudyInstanceUID;
+
+  // 2. QIDO-RS : la liste des séries de cette étude
+  const seriesRes = await fetch(`/orthanc/dicom-web/studies/${studyUid}/series`);
+  if (!seriesRes.ok) throw new Error("Erreur QIDO-RS (séries)");
+  const series = await seriesRes.json();
+  if (!series || series.length === 0) throw new Error("Aucune série trouvée.");
+  const seriesUid = series[0]["0020000E"].Value[0]; // SeriesInstanceUID
+
+  // 3. QIDO-RS : la liste des instances de cette série
+  const instancesRes = await fetch(
+    `/orthanc/dicom-web/studies/${studyUid}/series/${seriesUid}/instances`,
+  );
+  if (!instancesRes.ok) throw new Error("Erreur QIDO-RS (instances)");
+  const instances = await instancesRes.json();
+  if (!instances || instances.length === 0)
+    throw new Error("Aucune image trouvée.");
+  const sopUid = instances[0]["00080018"].Value[0]; // SOPInstanceUID
+
+  return { studyUid, seriesUid, sopUid };
+}
+
 
 interface RadiologyViewerProps {
   currentUser?: {
@@ -142,15 +170,18 @@ export default function RadiologyViewer({
         if (dbData.report) setReport(dbData.report);
         if (dbData.lastModifiedBy) setLastModifiedBy(dbData.lastModifiedBy);
 
-        const response = await fetch(`/orthanc/studies/${studyId}/instances`);
-        if (!response.ok) throw new Error("Erreur de connexion API Orthanc");
+        // 1. UID DICOM à partir de l'id Orthanc (fonction getUids)
+        const { studyUid, seriesUid, sopUid } = await getUids(studyId);
 
-        const instances = await response.json();
-        if (!instances || instances.length === 0)
-          throw new Error("Aucune image trouvée.");
+        // 2. Métadonnées de l'instance (le chargeur wadors en a besoin)
+        const base = `${window.location.origin}/orthanc/dicom-web/studies/${studyUid}/series/${seriesUid}/instances/${sopUid}`;
+        const metaRes = await fetch(`${base}/metadata`);
+        if (!metaRes.ok) throw new Error("Erreur de connexion DICOMweb");
+        const metadata = (await metaRes.json())[0];
 
-        const firstInstanceId = instances[0].ID;
-        const dicomUrl = `wadouri:${window.location.origin}/orthanc/instances/${firstInstanceId}/file`;
+        // 3. Identifiant wadors : pointe vers la frame 1 de l'instance
+        const dicomUrl = `wadors:${base}/frames/1`;
+        cornerstoneWADOImageLoader.wadors.metaDataManager.add(dicomUrl, metadata);
 
         cornerstone.enable(element);
 
