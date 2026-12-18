@@ -151,8 +151,9 @@ async def search_patient_studies(db: Session, patient_id: int) -> List[Dict[str,
                         "description": _first_value(tags, "00081030"),
                     }
                 )
-    except requests.RequestException as error:
-        raise UpstreamError(f"Orthanc indisponible : {error}")
+    except requests.RequestException:
+        # Message fixe : l'exception brute contiendrait l'adresse interne d'Orthanc.
+        raise UpstreamError("Orthanc indisponible")
     return studies
 
 
