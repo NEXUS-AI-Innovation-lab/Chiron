@@ -329,6 +329,8 @@ export default function Viewer() {
   const outlinesAvailable = aiResult ? aiNucleiOutlines(aiResult) !== null : false;
   // « Contours » sur une analyse de toute la lame (pas de contours gardés) : la carte.
   const shownLayer = aiLayer === "contours" && !outlinesAvailable ? "carte" : aiLayer;
+  // Opacité de la carte de chaleur, réglée par le médecin (US-090).
+  const [heatOpacity, setHeatOpacity] = useState(1);
   const explained = tumorMap?.zones?.find((zone) => zone.nom === explainedZone) ?? null;
 
   /** Lance l'analyse de la zone affichée ou de toute la lame. */
@@ -853,7 +855,7 @@ export default function Viewer() {
           width={Math.max(0, b.x - a.x)}
           height={Math.max(0, b.y - a.y)}
           fill="#10b981"
-          fillOpacity={0.08 + 0.55 * (cell.count / max)}
+          fillOpacity={(0.08 + 0.55 * (cell.count / max)) * heatOpacity}
           style={{ pointerEvents: "none" }}
         />
       );
@@ -960,7 +962,7 @@ export default function Viewer() {
             height={Math.max(0, b.y - a.y + 0.5)}
             fill={tumorColor(probability)}
             // Une case peu suspecte reste discrète : le tissu doit rester lisible.
-            fillOpacity={0.3 + 0.35 * probability}
+            fillOpacity={(0.3 + 0.35 * probability) * heatOpacity}
             style={{ pointerEvents: "none" }}
           />
         );
@@ -1696,6 +1698,20 @@ export default function Viewer() {
                   <span>{percent(tumorMap.seuils?.depistage ?? 0.5)} dépistage</span>
                   <span>100 %</span>
                 </div>
+                <label className="pointer-events-auto mx-auto mt-3 flex w-[236px] items-center gap-2 text-[11px] text-overlay-muted">
+                  Opacité
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(heatOpacity * 100)}
+                    onChange={(e) => setHeatOpacity(Number(e.target.value) / 100)}
+                    aria-valuetext={`${Math.round(heatOpacity * 100)} %`}
+                    className="flex-1 accent-[var(--wg-accent)]"
+                  />
+                  <span className="w-9 text-right">{Math.round(heatOpacity * 100)} %</span>
+                </label>
               </>
             )}
             <div className="mt-2 flex items-center justify-center gap-4 text-[12px] text-overlay-ink">
